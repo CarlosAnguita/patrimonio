@@ -140,7 +140,8 @@ const ICON = {
   lock: '<rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   back: '<path d="M15 18l-6-6 6-6"/>', close: '<path d="M18 6L6 18M6 6l12 12"/>', plus: '<path d="M12 5v14M5 12h14"/>',
   refresh: '<path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/>', edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
-  logo: '<path d="M3 17l5-5 4 4 8-8"/><path d="M15 8h5v5"/>'
+  logo: '<path d="M3 17l5-5 4 4 8-8"/><path d="M15 8h5v5"/>',
+  fs: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'
 };
 const ic = (n, cls) => '<svg viewBox="0 0 24 24"' + (cls ? ' class="' + cls + '"' : '') + '>' + ICON[n] + '</svg>';
 const CK = '<svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg>';
@@ -152,17 +153,23 @@ let hiddenAt = 0, saveT = null;
 function defaults() {
   return {
     schema_version: 1, app: 'patrimonio', created: new Date().toISOString(),
-    settings: { include_home: true, monthly_spend: 0, monthly_income: 0, bonus_amount: 0, bonus_month: 2, rf: 0.02, stale_fund: 5, stale_stock: 2, autolock_min: 2, contrib_before: null, contrib_before_date: null,
+    settings: { include_home: true, monthly_spend: 0, monthly_income: 0, bonus_amount: 0, bonus_month: 2, rf: 0.02, stale_fund: 5, stale_stock: 2, autolock_min: 2, contrib_before: null, contrib_before_date: null, browser_fullscreen: true,
       assumptions: { eq: { R: 0.065, s: 0.155 }, bond: { R: 0.03, s: 0.05 }, cash: { R: 0.02, s: 0.005 }, corr_eb: 0.2, inflation: 0.02, sims: 5000, seed: 20261214, years: 10, grow_contrib: true, scenarios: [0.02, 0.05, 0.07], goal_amount: 100000, goal_date: '' } },
     assets: [], snapshots: [], flows: [], recurring: [], rules: [],
-    goals: { car: { asset_id: null, target: 0, deadline: '' }, pension: { asset_id: null, limit: 1500, prior: {} }, emergency: { min_months: 4 } }
+    goals: { car: { asset_id: null, asset_ids: [], target: 0, deadline: '', expected_return: 0.05 }, pension: { asset_id: null, limit: 1500, prior: {} }, emergency: { min_months: 4 } }
   };
 }
 function fix(st) { // completa claves que falten (importaciones antiguas o parciales)
   const d = defaults(); st.settings = Object.assign({}, d.settings, st.settings || {}); st.settings.assumptions = Object.assign({}, d.settings.assumptions, (st.settings || {}).assumptions || {});
   for (const k of ['assets', 'snapshots', 'flows', 'recurring', 'rules']) if (!Array.isArray(st[k])) st[k] = [];
   st.goals = Object.assign({}, d.goals, st.goals || {}); for (const k of Object.keys(d.goals)) st.goals[k] = Object.assign({}, d.goals[k], st.goals[k] || {});
-  st.schema_version = 1; st.app = 'patrimonio'; return st;
+  st.schema_version = 1; st.app = 'patrimonio';
+  // migración: hucha del coche con un activo -> lista de activos
+  const car = st.goals.car; if (!Array.isArray(car.asset_ids) || (!car.asset_ids.length && car.asset_id)) car.asset_ids = car.asset_id ? [car.asset_id] : [];
+  car.asset_ids = car.asset_ids.filter(id => st.assets.some(a => a.id === id)); car.asset_id = car.asset_ids[0] || null;
+  if (car.expected_return == null) car.expected_return = 0.05;
+  if (st.settings.browser_fullscreen == null) st.settings.browser_fullscreen = true;
+  return st;
 }
 const A = id => S.assets.find(a => a.id === id);
 const ctx = () => ({ prices: P, live: LIVE, today: todayISO(), cfg: S.settings });
@@ -386,6 +393,74 @@ function heatmap(names, M) {
 }
 
 
+
+// ---------- Pantalla completa ----------
+const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement || null;
+const fsSupported = () => { const e = document.documentElement; return !!(e.requestFullscreen || e.webkitRequestFullscreen) && (document.fullscreenEnabled !== false || !!e.webkitRequestFullscreen); };
+const isInstalled = () => !!(window.navigator.standalone === true || (window.matchMedia && ['fullscreen', 'standalone', 'minimal-ui'].some(m => matchMedia('(display-mode: ' + m + ')').matches)));
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function requestFS() {
+  if (fsEl() || isInstalled() || !fsSupported()) return Promise.resolve(false);
+  const e = document.documentElement; const fn = e.requestFullscreen || e.webkitRequestFullscreen;
+  try { const p = fn.call(e, { navigationUI: 'hide' }); return p && p.then ? p.then(() => true, () => false) : Promise.resolve(true); } catch (x) { return Promise.resolve(false); }
+}
+function exitFS() { const fn = document.exitFullscreen || document.webkitExitFullscreen; try { const p = fn && fn.call(document); return p && p.catch ? p.catch(() => { }) : Promise.resolve(); } catch (x) { return Promise.resolve(); } }
+let fsTried = false;
+function fsFirstTap() {
+  if (fsTried) return;
+  if (!S && !$('#lock')) return;
+  if (S && S.settings.browser_fullscreen === false) return;
+  if (isInstalled() || !fsSupported()) { fsTried = true; return; }
+  fsTried = true; requestFS();
+}
+// En fase de captura y sin preventDefault: el toque sigue llegando al botón del PIN o a cualquier otro control.
+document.addEventListener('pointerdown', fsFirstTap, true);
+document.addEventListener('touchend', fsFirstTap, true);
+document.addEventListener('click', fsFirstTap, true);
+['fullscreenchange', 'webkitfullscreenchange'].forEach(ev => document.addEventListener(ev, () => { if (S) render(); }));
+function fsHeaderBtn() { return fsSupported() && !isInstalled() && !fsEl() ? '<button class="iconbtn" data-a="fs" aria-label="Pantalla completa">' + ic('fs') + '</button>' : ''; }
+function editFullscreen() {
+  if (!fsSupported()) return alert('Este navegador no permite pantalla completa desde la web.' + (isIOS() ? ' En iPhone: añádela a la pantalla de inicio.' : ''));
+  editSheet('Pantalla completa en el navegador', [{ k: 'browser_fullscreen', l: 'Pantalla completa en el navegador', t: 'bool', hint: 'Al abrir la app en una pestaña del navegador, pasa a pantalla completa con el primer toque.' }], { browser_fullscreen: S.settings.browser_fullscreen !== false }, d => { S.settings.browser_fullscreen = d.browser_fullscreen; fsTried = false; if (d.browser_fullscreen) requestFS(); else if (fsEl()) exitFS(); },
+    { bottom: isInstalled() ? '<div class="note">Ahora mismo la app está instalada en la pantalla de inicio, donde ya usa toda la pantalla.</div>' : (isIOS() ? '<div class="note">En iPhone: añádela a la pantalla de inicio para usarla a pantalla completa.</div>' : '') + '<div style="margin-top:12px"><button class="btn sm ghost" id="fsNow">' + (fsEl() ? 'Salir de pantalla completa' : 'Poner pantalla completa ahora') + '</button></div>',
+      after: el => { const b = el.querySelector('#fsNow'); if (b) b.onclick = () => { (fsEl() ? exitFS() : requestFS()).then(() => closeSheet()); }; } });
+}
+
+// ---------- Hucha del coche ----------
+function carIds() { const g = S.goals.car; return (g.asset_ids || []).filter(id => A(id)); }
+function carRecurring() { const ids = carIds(); return S.recurring.find(r => r.car_fund) || S.recurring.find(r => /coche/i.test(r.name || '')) || S.recurring.find(r => r.to && ids.includes(r.to) && r.mode !== 'rebalanceo') || null; }
+function monthsUntil(ym) { // meses desde el mes actual hasta ym (YYYY-MM), sin contar el actual
+  if (!ym) return null; const now = new Date(); return (Number(ym.slice(0, 4)) - now.getFullYear()) * 12 + (Number(ym.slice(5, 7)) - (now.getMonth() + 1));
+}
+function carInfo(c) {
+  c = c || valueRows(); const g = S.goals.car; const ids = carIds();
+  const val = PL.sum(ids.map(id => { const r = c.rows.find(x => x.a.id === id); return r ? r.value : 0; }));
+  const rec = carRecurring(); const mon = rec && rec.active !== false ? PM.recurringAmount(rec, todayISO().slice(0, 7)) : 0;
+  const n = monthsUntil(g.deadline); const R = g.expected_return != null ? g.expected_return : 0.05;
+  return { g, ids, val, rec, mon, n, R, need0: n > 0 ? PL.pmtNeeded(val, g.target, n, 0) : null, needR: n > 0 ? PL.pmtNeeded(val, g.target, n, R) : null };
+}
+function editCar() {
+  const g = S.goals.car; const ids = carIds(); const rec = carRecurring();
+  const assets = S.assets.filter(a => (!a.archived && !PM.isHome(a)) || ids.includes(a.id));
+  const body = '<div class="fl">Activos que forman la hucha (puedes elegir varios)</div><div class="card" id="carList">' + assets.map(a => '<button type="button" class="sw" data-car="' + a.id + '"><div><div style="font-weight:700">' + esc(a.name) + '</div><div class="tiny">' + esc(PM.TYPES[a.type]) + (a.broker ? ' · ' + esc(a.broker) : '') + '</div></div><span class="ck ' + (ids.includes(a.id) ? 'on' : '') + '">' + CK + '</span></button>').join('') + '</div>' +
+    '<div class="grid2" style="margin-top:12px"><div class="f"><label class="fl" for="carT">Objetivo (€)</label><input class="in num" id="carT" inputmode="decimal" value="' + (g.target ? fN(g.target, 0).replace(/\./g, '') : '') + '"></div><div class="f"><label class="fl" for="carD">Fecha meta</label><input class="in" id="carD" type="month" value="' + esc(g.deadline || '') + '"></div></div>' +
+    '<div class="grid2" style="margin-top:12px"><div class="f"><label class="fl" for="carR">Rentabilidad esperada anual (%)</label><input class="in num" id="carR" inputmode="decimal" value="' + fN((g.expected_return != null ? g.expected_return : 0.05) * 100, 1).replace(/\./g, '') + '"></div>' +
+    (rec ? '<div class="f"><label class="fl" for="carM">Aportación mensual (€)</label><input class="in num" id="carM" inputmode="decimal" value="' + fN(rec.amount, 2).replace(/\./g, '') + '"></div>' : '<div></div>') + '</div>' +
+    (rec ? '<div class="note">La aportación fija «' + esc(rec.name) + '» irá al ' + (ids.length > 1 ? 'primer activo elegido' : 'activo elegido') + '.</div>' : '') +
+    '<div style="margin-top:20px"><button class="btn primary" id="carSave">Guardar</button></div>';
+  const el = openSheet('Hucha del coche', body);
+  el.querySelectorAll('[data-car]').forEach(b => b.onclick = () => b.querySelector('.ck').classList.toggle('on'));
+  el.querySelector('#carSave').onclick = () => {
+    const sel = Array.from(el.querySelectorAll('[data-car]')).filter(b => b.querySelector('.ck').classList.contains('on')).map(b => b.dataset.car);
+    // mantener el orden previo y añadir los nuevos al final
+    const ordered = ids.filter(id => sel.includes(id)).concat(sel.filter(id => !ids.includes(id)));
+    const t = PL.parseNum(el.querySelector('#carT').value), rr = PL.parseNum(el.querySelector('#carR').value);
+    g.asset_ids = ordered; g.asset_id = ordered[0] || null; g.target = isFinite(t) ? t : 0; g.deadline = el.querySelector('#carD').value || ''; g.expected_return = isFinite(rr) ? rr / 100 : 0.05;
+    if (rec) { const m = PL.parseNum(el.querySelector('#carM').value); if (isFinite(m) && m >= 0) rec.amount = m; if (ordered[0]) { rec.to = ordered[0]; rec.mode = 'fijo'; } rec.car_fund = true; }
+    save(); closeSheet(); toast('Guardado');
+  };
+}
+
 // ---------- Render general ----------
 const TABS = [['inicio', 'Inicio', 'home'], ['cartera', 'Cartera', 'wallet'], ['cierre', 'Cierre', 'check'], ['objetivos', 'Objetivos', 'target'], ['analisis', 'Análisis', 'chart']];
 function startApp() {
@@ -393,7 +468,7 @@ function startApp() {
   render(); loadPrices();
 }
 function header(title, sub) {
-  return '<div class="top"><div><h1>' + esc(title) + '</h1>' + (sub ? '<div class="sub">' + sub + '</div>' : '') + '</div><div class="row" style="flex:0 0 auto;gap:8px"><button class="iconbtn" data-a="lock" aria-label="Bloquear">' + ic('lock') + '</button><button class="iconbtn" data-a="ajustes" aria-label="Ajustes">' + ic('gear') + '</button></div></div>';
+  return '<div class="top"><div><h1>' + esc(title) + '</h1>' + (sub ? '<div class="sub">' + sub + '</div>' : '') + '</div><div class="row" style="flex:0 0 auto;gap:8px">' + fsHeaderBtn() + '<button class="iconbtn" data-a="lock" aria-label="Bloquear">' + ic('lock') + '</button><button class="iconbtn" data-a="ajustes" aria-label="Ajustes">' + ic('gear') + '</button></div></div>';
 }
 function render() {
   if (!S) return; $$('.tab').forEach(t => t.classList.toggle('on', t.dataset.tab === TAB));
@@ -407,7 +482,7 @@ document.addEventListener('click', e => {
   const t = e.target.closest('[data-tab]'); if (t) { TAB = t.dataset.tab; if (TAB === 'cierre') UI.close = null; window.scrollTo(0, 0); render(); return; }
   const b = e.target.closest('[data-a]'); if (!b || !S) return; const a = b.dataset.a, id = b.dataset.id;
   const acts = {
-    lock: () => lock(), ajustes: () => openAjustes(), home: () => { S.settings.include_home = !S.settings.include_home; save(); UI.keepScroll = true; render(); },
+    lock: () => lock(), ajustes: () => openAjustes(), fs: () => { fsTried = true; requestFS().then(() => render()); }, home: () => { S.settings.include_home = !S.settings.include_home; save(); UI.keepScroll = true; render(); },
     asset: () => openAsset(id), addAsset: () => editAsset(null, b.dataset.type), refresh: async () => { toast('Actualizando precios…'); await loadPrices(true); toast(P ? 'Precios del ' + (P.updated ? new Date(P.updated).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : '—') : 'Sin conexión'); },
     alloc: () => { UI.alloc = b.dataset.v; UI.keepScroll = true; render(); }, arch: () => { UI.cartArch = !UI.cartArch; UI.keepScroll = true; render(); },
     goclose: () => { TAB = 'cierre'; UI.close = null; window.scrollTo(0, 0); render(); }, tab: () => { TAB = b.dataset.v; window.scrollTo(0, 0); render(); },
@@ -751,10 +826,19 @@ function addMonths(n) { const d = new Date(); d.setMonth(d.getMonth() + n); retu
 function vObjetivos() {
   const c = valueRows(); let h = header('Objetivos');
   // Coche
-  const g = S.goals.car; const ca = g.asset_id && A(g.asset_id);
-  if (ca && g.target > 0) { const v = c.rows.find(r => r.a.id === ca.id); const val = v ? v.value : 0; const mon = PL.sum(S.recurring.filter(r => r.active !== false && r.to === ca.id).map(r => PM.recurringAmount(r, todayISO().slice(0, 7)))); const n = monthsTo(g.target, val, mon, 0.05);
-    h += '<div class="card"><div class="between"><h3>🚗 Hucha del coche</h3><button class="pill" data-a="goal" data-v="car">editar</button></div><div class="between"><span class="mid">' + fE(val, 0) + '</span><span class="sub">de ' + fE(g.target, 0) + '</span></div><div class="bar blue"><i style="width:' + Math.min(100, val / g.target * 100) + '%"></i></div>' +
-      '<div class="tiny">' + esc(ca.name) + ' · ' + fP(val / g.target, 1) + ' · aportas ' + fE(mon, 0) + '/mes' + (n != null ? ' · al 5 % anual llegarías hacia ' + addMonths(n) : '') + (g.deadline ? ' · meta: ' + esc(g.deadline.split('-').reverse().join('/')) : '') + '</div></div>'; }
+  const ci = carInfo(c); const g = ci.g;
+  if (ci.ids.length && g.target > 0) {
+    const names = ci.ids.map(id => A(id).name).join(' + ');
+    const dl = g.deadline ? g.deadline.split('-').reverse().join('/') : '';
+    let need = '';
+    if (ci.val >= g.target) need = '<div class="alert ok"><span class="e">🎉</span><span>¡Objetivo alcanzado!</span></div>';
+    else if (!g.deadline) need = '<div class="tiny" style="margin-top:6px">Pon una fecha meta para calcular la aportación mensual necesaria.</div>';
+    else if (!(ci.n > 0)) need = '<div class="tiny" style="margin-top:6px">La fecha meta (' + esc(dl) + ') ya ha llegado o es este mes: faltan ' + fE(g.target - ci.val, 0) + '.</div>';
+    else need = '<div class="stats" style="grid-template-columns:1fr 1fr;margin-top:10px"><div><b>' + fE(ci.need0, 0) + '/mes</b><span>Necesario al 0 %</span></div><div><b>' + fE(ci.needR, 0) + '/mes</b><span>Necesario al ' + fP(ci.R, 1) + ' anual</span></div></div>' +
+      '<div class="tiny" style="margin-top:6px">Para llegar a ' + fE(g.target, 0) + ' en ' + esc(dl) + ' (' + ci.n + ' meses). Ahora aportas ' + fE(ci.mon, 0) + '/mes' + (ci.rec ? ' («' + esc(ci.rec.name) + '» → ' + esc(A(ci.rec.to) ? A(ci.rec.to).name : '—') + ')' : '') + '.' + (ci.mon > 0 && ci.mon + 0.005 < ci.needR ? ' <span class="wrn">Con la rentabilidad esperada te faltarían ' + fE(ci.needR - ci.mon, 0) + '/mes.</span>' : '') + '</div>';
+    const n = monthsTo(g.target, ci.val, ci.mon, ci.R);
+    h += '<div class="card"><div class="between"><h3>🚗 Hucha del coche</h3><button class="pill" data-a="goal" data-v="car">editar</button></div><div class="between"><span class="mid">' + fE(ci.val, 0) + '</span><span class="sub">de ' + fE(g.target, 0) + '</span></div><div class="bar blue"><i style="width:' + Math.min(100, ci.val / g.target * 100) + '%"></i></div>' +
+      '<div class="tiny">' + esc(names) + ' · ' + fP(ci.val / g.target, 1) + (ci.mon > 0 && n != null && ci.val < g.target ? ' · al ' + fP(ci.R, 1) + ' anual y ' + fE(ci.mon, 0) + '/mes llegarías hacia ' + addMonths(n) : '') + '</div>' + need + '</div>'; }
   else h += '<div class="card"><h3>🚗 Hucha del coche</h3><button class="btn sm ghost" data-a="goal" data-v="car">Configurar</button></div>';
   // Plan
   const pe = pension();
@@ -779,7 +863,7 @@ function vObjetivos() {
 }
 function editGoal(k) {
   const opt = [['', '—']].concat(S.assets.filter(a => !a.archived).map(a => [a.id, a.name]));
-  if (k === 'car') editSheet('Hucha del coche', [{ k: 'asset_id', l: 'Activo', t: 'sel', o: opt }, { k: 'target', l: 'Objetivo (€)', t: 'num', half: true }, { k: 'deadline', l: 'Fecha meta', t: 'month', half: true }], S.goals.car, d => { Object.assign(S.goals.car, d); });
+  if (k === 'car') return editCar();
   if (k === 'pension') { const y = new Date().getFullYear(); const o = Object.assign({}, S.goals.pension, { prior_this: (S.goals.pension.prior || {})[y] || 0 });
     editSheet('Plan de pensiones', [{ k: 'asset_id', l: 'Activo', t: 'sel', o: opt }, { k: 'limit', l: 'Límite anual (€)', t: 'num', half: true }, { k: 'prior_this', l: 'Aportado en ' + y + ' fuera de la app', t: 'num', half: true }], o, d => { S.goals.pension.asset_id = d.asset_id; S.goals.pension.limit = d.limit; S.goals.pension.prior = Object.assign({}, S.goals.pension.prior, { [y]: d.prior_this || 0 }); }); }
   if (k === 'emergency') editSheet('Colchón de emergencia', [{ k: 'spend', l: 'Gasto mensual (€)', t: 'num', half: true }, { k: 'min', l: 'Aviso por debajo de (meses)', t: 'num', dec: 1, half: true }], { spend: S.settings.monthly_spend, min: S.goals.emergency.min_months }, d => { S.settings.monthly_spend = d.spend; S.goals.emergency.min_months = d.min; }, { bottom: '<div class="note">Las cuentas que cuentan como colchón son las que tienen el bucket «Emergencia» (se cambia en cada activo).</div>' });
@@ -891,10 +975,12 @@ function openAjustes() {
   const el = openSheet('Ajustes', sec('Datos', [['code', 'Importar con código', 'Escribe el código de 12 caracteres'], ['export', 'Exportar copia de seguridad', 'Archivo .json sin cifrar: guárdalo en un sitio seguro'], ['import', 'Importar archivo', 'Elegir un archivo .json · combinar o sustituir'], ['paste', 'Pegar datos', 'Pega el texto JSON copiado · combinar o sustituir'], ['snaps', 'Historial de cierres', S.snapshots.length + ' cierres'], ['flows', 'Movimientos', S.flows.length + ' registrados']]) +
     sec('Mi dinero', [['home', 'Vivienda e hipoteca', home.map(a => a.name + ' ' + fE(a.balance, 0)).join(' · ') || 'sin configurar'], ['money', 'Ingresos y gastos', 'Nómina ' + fE(S.settings.monthly_income, 0) + ' · gasto ' + fE(S.settings.monthly_spend, 0) + '/mes'], ['rec', 'Aportaciones fijas', S.recurring.filter(r => r.active !== false).map(r => r.name).join(', ') || 'ninguna'], ['targets', 'Asignación objetivo de fondos', ''], ['baseline', 'Aportado antes de la app', S.settings.contrib_before != null ? fE(S.settings.contrib_before, 0) : 'se usa el valor inicial']]) +
     sec('Análisis', [['assump', 'Hipótesis de proyección y tipo sin riesgo', 'RV ' + fP(S.settings.assumptions.eq.R, 1) + ' · rf ' + fP(S.settings.rf, 1)], ['prices', 'Precios automáticos', 'Actualizados ' + pupd]]) +
+    sec('Pantalla', [['fs', 'Pantalla completa en el navegador', fsSupported() ? (S.settings.browser_fullscreen !== false ? 'Activada: al primer toque' : 'Desactivada') + (isInstalled() ? ' · instalada en la pantalla de inicio' : '') : (isIOS() ? 'No disponible aquí. En iPhone: añádela a la pantalla de inicio' : 'No disponible en este navegador')]]) +
     sec('Seguridad', [['pin', 'Cambiar PIN', ''], ['autolock', 'Bloqueo automático', 'Tras ' + S.settings.autolock_min + ' min en segundo plano'], ['lock', 'Bloquear ahora', '']]) +
     '<h2>Zona peligrosa</h2><button class="btn danger" data-s="wipe">Borrar todos los datos de este móvil</button><div class="note">Patrimonio · tus datos solo viven en este móvil, cifrados con tu PIN (AES-GCM, clave derivada con PBKDF2). El código está en GitHub, tus cifras no.</div><div class="tiny" style="text-align:center;margin-top:10px">Patrimonio ' + APP_VERSION + '</div>');
   el._refresh = () => { el.remove(); sheets.splice(sheets.indexOf(el), 1); openAjustes(); };
   el.querySelectorAll('[data-s]').forEach(b => b.onclick = () => ({ export: exportData, code: openCode, import: importData, paste: openPaste, snaps: openSnaps, flows: openFlows, home: editHome, money: editMoney, rec: openRecurring, targets: editTargets, baseline: editBaseline, assump: editAssump, prices: openPrices,
+    fs: () => editFullscreen(),
     pin: () => { showLock('chg0'); }, autolock: () => editSheet('Bloqueo automático', [{ k: 'autolock_min', l: 'Minutos en segundo plano', t: 'num', dec: 0 }], S.settings, d => { S.settings.autolock_min = Math.max(0, d.autolock_min || 0); }),
     lock: () => lock(), wipe: () => { if (confirm('Se borrarán todos tus datos de este móvil. ¿Has exportado una copia?') && confirm('¿Seguro? No se puede deshacer.')) { localStorage.removeItem(LS); S = null; KEY = null; closeAllSheets(); $('#view').innerHTML = ''; $('#tabs').classList.add('hide'); showLock('new1'); } } })[b.dataset.s]());
 }
@@ -1009,7 +1095,7 @@ function openPaste() {
 }
 
 // ---------- Importar con código ----------
-const APP_VERSION = 'v1.2';
+const APP_VERSION = 'v1.3';
 const CODE_GIST = '23ba1f5b792eca7086bf700cd048b22a'; // gist secreto con la copia cifrada (sin datos en claro)
 const normCode = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 async function fetchCodeBox() {
