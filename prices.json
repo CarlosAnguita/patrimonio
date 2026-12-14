@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "updated": "2026-12-14T12:01:06Z",
+ "updated": "2026-12-14T11:38:48Z",
  "prices": {
   "p1": {
    "price": 248.473859,
@@ -23,7 +23,7 @@
    }
   },
   "p3": {
-   "price": 811.1,
+   "price": 811.3,
    "currency": "EUR",
    "date": "2026-12-14",
    "source": "FT"
@@ -35,7 +35,7 @@
    "source": "FT"
   },
   "p5": {
-   "price": 66.53,
+   "price": 66.42,
    "currency": "EUR",
    "date": "2026-12-14",
    "source": "FT"

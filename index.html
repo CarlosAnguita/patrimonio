@@ -885,13 +885,13 @@ function openAjustes() {
   const sec = (t, items) => '<h2>' + t + '</h2><div class="card list">' + items.map(([id, n, d]) => '<button class="it" data-s="' + id + '"><div><div class="n">' + n + '</div>' + (d ? '<div class="d">' + d + '</div>' : '') + '</div><div class="v sub">›</div></button>').join('') + '</div>';
   const home = S.assets.filter(a => PM.isHome(a) && !a.archived);
   const pupd = P && P.updated ? new Date(P.updated).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : 'sin datos';
-  const el = openSheet('Ajustes', sec('Datos', [['export', 'Exportar copia de seguridad', 'Archivo .json sin cifrar: guárdalo en un sitio seguro'], ['import', 'Importar datos', 'Combinar o sustituir'], ['snaps', 'Historial de cierres', S.snapshots.length + ' cierres'], ['flows', 'Movimientos', S.flows.length + ' registrados']]) +
+  const el = openSheet('Ajustes', sec('Datos', [['export', 'Exportar copia de seguridad', 'Archivo .json sin cifrar: guárdalo en un sitio seguro'], ['import', 'Importar archivo', 'Elegir un archivo .json · combinar o sustituir'], ['paste', 'Pegar datos', 'Pega el texto JSON copiado · combinar o sustituir'], ['snaps', 'Historial de cierres', S.snapshots.length + ' cierres'], ['flows', 'Movimientos', S.flows.length + ' registrados']]) +
     sec('Mi dinero', [['home', 'Vivienda e hipoteca', home.map(a => a.name + ' ' + fE(a.balance, 0)).join(' · ') || 'sin configurar'], ['money', 'Ingresos y gastos', 'Nómina ' + fE(S.settings.monthly_income, 0) + ' · gasto ' + fE(S.settings.monthly_spend, 0) + '/mes'], ['rec', 'Aportaciones fijas', S.recurring.filter(r => r.active !== false).map(r => r.name).join(', ') || 'ninguna'], ['targets', 'Asignación objetivo de fondos', ''], ['baseline', 'Aportado antes de la app', S.settings.contrib_before != null ? fE(S.settings.contrib_before, 0) : 'se usa el valor inicial']]) +
     sec('Análisis', [['assump', 'Hipótesis de proyección y tipo sin riesgo', 'RV ' + fP(S.settings.assumptions.eq.R, 1) + ' · rf ' + fP(S.settings.rf, 1)], ['prices', 'Precios automáticos', 'Actualizados ' + pupd]]) +
     sec('Seguridad', [['pin', 'Cambiar PIN', ''], ['autolock', 'Bloqueo automático', 'Tras ' + S.settings.autolock_min + ' min en segundo plano'], ['lock', 'Bloquear ahora', '']]) +
     '<h2>Zona peligrosa</h2><button class="btn danger" data-s="wipe">Borrar todos los datos de este móvil</button><div class="note">Patrimonio · tus datos solo viven en este móvil, cifrados con tu PIN (AES-GCM, clave derivada con PBKDF2). El código está en GitHub, tus cifras no.</div>');
   el._refresh = () => { el.remove(); sheets.splice(sheets.indexOf(el), 1); openAjustes(); };
-  el.querySelectorAll('[data-s]').forEach(b => b.onclick = () => ({ export: exportData, import: importData, snaps: openSnaps, flows: openFlows, home: editHome, money: editMoney, rec: openRecurring, targets: editTargets, baseline: editBaseline, assump: editAssump, prices: openPrices,
+  el.querySelectorAll('[data-s]').forEach(b => b.onclick = () => ({ export: exportData, import: importData, paste: openPaste, snaps: openSnaps, flows: openFlows, home: editHome, money: editMoney, rec: openRecurring, targets: editTargets, baseline: editBaseline, assump: editAssump, prices: openPrices,
     pin: () => { showLock('chg0'); }, autolock: () => editSheet('Bloqueo automático', [{ k: 'autolock_min', l: 'Minutos en segundo plano', t: 'num', dec: 0 }], S.settings, d => { S.settings.autolock_min = Math.max(0, d.autolock_min || 0); }),
     lock: () => lock(), wipe: () => { if (confirm('Se borrarán todos tus datos de este móvil. ¿Has exportado una copia?') && confirm('¿Seguro? No se puede deshacer.')) { localStorage.removeItem(LS); S = null; KEY = null; closeAllSheets(); $('#view').innerHTML = ''; $('#tabs').classList.add('hide'); showLock('new1'); } } })[b.dataset.s]());
 }
@@ -950,7 +950,7 @@ async function exportData() {
 }
 function importData() {
   const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json';
-  inp.onchange = async () => { const f = inp.files[0]; if (!f) return; try { applyImport(JSON.parse(await f.text())); } catch (e) { alert('No se pudo importar: ' + e.message); } };
+  inp.onchange = async () => { const f = inp.files[0]; if (!f) return; try { importText(await f.text()); } catch (e) { alert('No se pudo importar: ' + e.message); } };
   inp.click();
 }
 function applyImport(d, mode) {
@@ -963,13 +963,54 @@ function applyImport(d, mode) {
   else { for (const k of ['assets', 'snapshots', 'flows', 'recurring', 'rules']) { const m = new Map(S[k].map(x => [x.id, x])); inc[k].forEach(x => m.set(x.id, x)); S[k] = [...m.values()]; } S.settings = Object.assign({}, inc.settings, S.settings); S.goals = Object.assign({}, inc.goals, S.goals); }
   save(true); closeAllSheets(); MCcache = null; render(); loadLive().then(render); toast(mode === 'replace' ? 'Datos importados' : 'Datos combinados');
 }
+// ---------- Pegar datos ----------
+// Devuelve el objeto o lanza un error con un mensaje claro en español.
+function parseImportText(text) {
+  let s = String(text == null ? '' : text).replace(/^\uFEFF/, '').trim();
+  if (!s) throw new Error('No has pegado nada. Copia todo el texto que empieza por { y termina por } y pégalo aquí.');
+  // Quita marcas de código (tres acentos graves) y texto alrededor, quedándose con el primer { … último }
+  s = s.replace(/^`{3}[a-z]*\s*/i, '').replace(/\s*`{3}$/, '').trim();
+  const i0 = s.indexOf('{');
+  if (i0 > 0 && !s.slice(0, i0).includes('[')) s = s.slice(i0);
+  const i1 = s.lastIndexOf('}');
+  if (i1 >= 0 && i1 < s.length - 1 && !/[\]\}]/.test(s.slice(i1 + 1))) s = s.slice(0, i1 + 1);
+  if (s[0] !== '{') throw new Error('El texto no parece una copia de Patrimonio: debe empezar por {.');
+  let d;
+  try { d = JSON.parse(s); }
+  catch (e) {
+    let depth = 0, inStr = false, esc = false;
+    for (const ch of s) { if (inStr) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inStr = false; } else if (ch === '"') inStr = true; else if (ch === '{' || ch === '[') depth++; else if (ch === '}' || ch === ']') depth--; }
+    const cut = depth !== 0 || inStr || s[s.length - 1] !== '}';
+    if (cut) throw new Error('El texto está cortado: no termina en } o faltan datos. Vuelve a copiar el texto completo, desde el primer { hasta el último }, y pégalo de nuevo.');
+    throw new Error('El texto no es un JSON válido (hay un error de formato, quizá un carácter cambiado o unas comillas raras al copiarlo). Prueba a copiarlo de nuevo y pegarlo tal cual.');
+  }
+  if (!d || typeof d !== 'object' || d.app !== 'patrimonio' || d.schema_version !== 1) throw new Error('El texto se lee bien, pero no es una copia de Patrimonio (schema_version 1). Comprueba que has copiado el texto correcto.');
+  if (!Array.isArray(d.assets) || !Array.isArray(d.snapshots)) throw new Error('La copia está incompleta: le faltan los activos o los cierres. Copia el texto completo.');
+  return d;
+}
+function importText(text) { const d = parseImportText(text); applyImport(d); return d; }
+function openPaste() {
+  const el = openSheet('Pegar datos', '<div class="note" style="margin-top:0">Mantén pulsado el texto de los datos en el chat, cópialo, y pégalo aquí (mantén pulsado el cuadro → Pegar). Copia el texto completo, desde el primer <b>{</b> hasta el último <b>}</b>.</div>' +
+    '<div class="f"><label class="fl" for="pasteTa">Texto JSON</label><textarea class="in" id="pasteTa" style="min-height:200px;font-size:13px;font-family:ui-monospace,Menlo,Consolas,monospace" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder=&quot;{schema_version:1, app:patrimonio, …}&quot;></textarea></div>' +
+    '<div class="between tiny" style="margin:6px 2px 0"><button class="pill" id="pasteClip">Pegar del portapapeles</button><span id="pasteLen"></span></div>' +
+    '<div class="alert bad hide" id="pasteErr"><span class="e">⚠️</span><span id="pasteErrT"></span></div>' +
+    '<div style="margin-top:16px"><button class="btn primary" id="pasteGo">Importar</button></div>');
+  const ta = el.querySelector('#pasteTa'), err = el.querySelector('#pasteErr');
+  const upd = () => { el.querySelector('#pasteLen').textContent = ta.value.length ? fN(ta.value.length, 0) + ' caracteres' : ''; };
+  ta.oninput = () => { upd(); err.classList.add('hide'); };
+  el.querySelector('#pasteClip').onclick = async () => { try { const s = await navigator.clipboard.readText(); if (s) { ta.value = s; upd(); err.classList.add('hide'); } else toast('El portapapeles está vacío'); } catch (e) { ta.focus(); toast('Pega con el teclado: mantén pulsado el cuadro → Pegar'); } };
+  el.querySelector('#pasteGo').onclick = () => {
+    try { importText(ta.value); }
+    catch (e) { el.querySelector('#pasteErrT').textContent = e.message; err.classList.remove('hide'); err.scrollIntoView({ block: 'nearest' }); }
+  };
+}
 function onboarding() {
-  const el = openSheet('Bienvenido', '<div class="card hero"><h3>Tu patrimonio, en tu móvil</h3><div class="sub">Tus datos se guardan solo aquí, cifrados con tu PIN. Para empezar, importa el archivo de datos iniciales que te he preparado o empieza desde cero.</div></div><div style="display:grid;gap:10px;margin-top:16px"><button class="btn primary" id="obimp">Importar archivo .json</button><button class="btn ghost" id="obempty">Empezar vacío</button></div><div class="warnbox">Acuérdate: si olvidas el PIN solo podrás recuperar los datos con una copia exportada. Exporta una copia de vez en cuando (Ajustes → Exportar).</div>');
-  el.querySelector('#obimp').onclick = importData; el.querySelector('#obempty').onclick = () => closeSheet();
+  const el = openSheet('Bienvenido', '<div class="card hero"><h3>Tu patrimonio, en tu móvil</h3><div class="sub">Tus datos se guardan solo aquí, cifrados con tu PIN. Para empezar, importa el archivo de datos iniciales que te he preparado o empieza desde cero.</div></div><div style="display:grid;gap:10px;margin-top:16px"><button class="btn primary" id="obpaste">Pegar datos</button><button class="btn ghost" id="obimp">Importar archivo .json</button><button class="btn ghost" id="obempty">Empezar vacío</button></div><div class="warnbox">Acuérdate: si olvidas el PIN solo podrás recuperar los datos con una copia exportada. Exporta una copia de vez en cuando (Ajustes → Exportar).</div>');
+  el.querySelector('#obimp').onclick = importData; el.querySelector('#obpaste').onclick = openPaste; el.querySelector('#obempty').onclick = () => closeSheet();
 }
 
 // ---------- Arranque ----------
-window.__pat = { get S() { return S; }, applyImport, PM, PL, valueRows, render, lock };
+window.__pat = { get S() { return S; }, applyImport, parseImportText, PM, PL, valueRows, render, lock };
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
 showLock(localStorage.getItem(LS) ? 'unlock' : 'new1');
 
