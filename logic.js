@@ -161,6 +161,12 @@
     const fv = rm === 0 ? V0 + C * n : V0 * Math.pow(1 + rm, n) + C * (Math.pow(1 + rm, n) - 1) / rm;
     return { nominal: fv, real: infl != null ? fv / Math.pow(1 + infl, n / 12) : null, rm };
   }
+  // Aportación mensual (al final de cada mes) necesaria para pasar de V0 a target en n meses con rentabilidad anual R.
+  function pmtNeeded(V0, target, n, R) {
+    if (!(n > 0)) return null; const rm = Math.pow(1 + (R || 0), 1 / 12) - 1; const g = Math.pow(1 + rm, n);
+    const c = Math.abs(rm) < 1e-12 ? (target - V0) / n : (target - V0 * g) * rm / (g - 1);
+    return Math.max(0, c);
+  }
   function fvPath(V0, C, R, n) { const out = []; for (let k = 0; k <= n; k++) out.push(fvScenario(V0, C, R, k).nominal); return out; }
   function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
   function gaussian(rng) { let spare = null; return function () { if (spare != null) { const s = spare; spare = null; return s; } let u = 0, v = 0; while (u === 0) u = rng(); v = rng(); const m = Math.sqrt(-2 * Math.log(u)); spare = m * Math.sin(2 * Math.PI * v); return m * Math.cos(2 * Math.PI * v); }; }
@@ -215,6 +221,6 @@
 
   return { DAY, r2, sum, parseD, isoD, daysBetween, daysInMonth, uid, fmtNum, fmtEur, fmtPct, parseNum, fmtDate,
     dietz, dietzPeriod, twrIndex, twrStats, xnpv, xirr, mean, sd, median, skew, kurt, volAnn, drawdown, sharpe, sortino, rolling12, pearson, hhi, normPdf,
-    fifo, rebalance, fvScenario, fvPath, mulberry32, gaussian, portfolioParams, lognormalMonthly, monteCarlo,
+    fifo, rebalance, fvScenario, fvPath, pmtNeeded, mulberry32, gaussian, portfolioParams, lognormalMonthly, monteCarlo,
     b64, ITER, deriveKey, encryptJSON, decryptJSON, businessDaysBetween, ETHICS, ethicsHit };
 });
