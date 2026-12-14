@@ -42,6 +42,9 @@ h3{margin:0 0 8px;font-size:16.5px;letter-spacing:-.01em}
 .btn.danger{background:rgba(255,95,112,.12);color:var(--bad)}
 .btn.sm{min-height:42px;font-size:14.5px;border-radius:13px;padding:0 14px}
 .btn.inline{display:inline-flex;width:auto}
+.updbar{position:fixed;left:12px;right:12px;bottom:calc(var(--tab) + var(--sb) + 12px);z-index:90;display:flex;align-items:center;justify-content:space-between;gap:12px;background:#123b2b;border:1px solid var(--ac);border-radius:16px;padding:10px 12px 10px 16px;font-weight:750;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+.updbar button{background:var(--ac);color:#04170f;font-weight:850;border-radius:12px;padding:10px 14px;min-height:42px}
+.btn[disabled]{opacity:.6}
 .btn svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round;flex:0 0 auto}
 .row{display:flex;gap:10px;align-items:center}.row>*{flex:1;min-width:0}
 .between{display:flex;justify-content:space-between;align-items:center;gap:10px}
@@ -885,13 +888,13 @@ function openAjustes() {
   const sec = (t, items) => '<h2>' + t + '</h2><div class="card list">' + items.map(([id, n, d]) => '<button class="it" data-s="' + id + '"><div><div class="n">' + n + '</div>' + (d ? '<div class="d">' + d + '</div>' : '') + '</div><div class="v sub">›</div></button>').join('') + '</div>';
   const home = S.assets.filter(a => PM.isHome(a) && !a.archived);
   const pupd = P && P.updated ? new Date(P.updated).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : 'sin datos';
-  const el = openSheet('Ajustes', sec('Datos', [['export', 'Exportar copia de seguridad', 'Archivo .json sin cifrar: guárdalo en un sitio seguro'], ['import', 'Importar archivo', 'Elegir un archivo .json · combinar o sustituir'], ['paste', 'Pegar datos', 'Pega el texto JSON copiado · combinar o sustituir'], ['snaps', 'Historial de cierres', S.snapshots.length + ' cierres'], ['flows', 'Movimientos', S.flows.length + ' registrados']]) +
+  const el = openSheet('Ajustes', sec('Datos', [['code', 'Importar con código', 'Escribe el código de 12 caracteres'], ['export', 'Exportar copia de seguridad', 'Archivo .json sin cifrar: guárdalo en un sitio seguro'], ['import', 'Importar archivo', 'Elegir un archivo .json · combinar o sustituir'], ['paste', 'Pegar datos', 'Pega el texto JSON copiado · combinar o sustituir'], ['snaps', 'Historial de cierres', S.snapshots.length + ' cierres'], ['flows', 'Movimientos', S.flows.length + ' registrados']]) +
     sec('Mi dinero', [['home', 'Vivienda e hipoteca', home.map(a => a.name + ' ' + fE(a.balance, 0)).join(' · ') || 'sin configurar'], ['money', 'Ingresos y gastos', 'Nómina ' + fE(S.settings.monthly_income, 0) + ' · gasto ' + fE(S.settings.monthly_spend, 0) + '/mes'], ['rec', 'Aportaciones fijas', S.recurring.filter(r => r.active !== false).map(r => r.name).join(', ') || 'ninguna'], ['targets', 'Asignación objetivo de fondos', ''], ['baseline', 'Aportado antes de la app', S.settings.contrib_before != null ? fE(S.settings.contrib_before, 0) : 'se usa el valor inicial']]) +
     sec('Análisis', [['assump', 'Hipótesis de proyección y tipo sin riesgo', 'RV ' + fP(S.settings.assumptions.eq.R, 1) + ' · rf ' + fP(S.settings.rf, 1)], ['prices', 'Precios automáticos', 'Actualizados ' + pupd]]) +
     sec('Seguridad', [['pin', 'Cambiar PIN', ''], ['autolock', 'Bloqueo automático', 'Tras ' + S.settings.autolock_min + ' min en segundo plano'], ['lock', 'Bloquear ahora', '']]) +
-    '<h2>Zona peligrosa</h2><button class="btn danger" data-s="wipe">Borrar todos los datos de este móvil</button><div class="note">Patrimonio · tus datos solo viven en este móvil, cifrados con tu PIN (AES-GCM, clave derivada con PBKDF2). El código está en GitHub, tus cifras no.</div>');
+    '<h2>Zona peligrosa</h2><button class="btn danger" data-s="wipe">Borrar todos los datos de este móvil</button><div class="note">Patrimonio · tus datos solo viven en este móvil, cifrados con tu PIN (AES-GCM, clave derivada con PBKDF2). El código está en GitHub, tus cifras no.</div><div class="tiny" style="text-align:center;margin-top:10px">Patrimonio ' + APP_VERSION + '</div>');
   el._refresh = () => { el.remove(); sheets.splice(sheets.indexOf(el), 1); openAjustes(); };
-  el.querySelectorAll('[data-s]').forEach(b => b.onclick = () => ({ export: exportData, import: importData, paste: openPaste, snaps: openSnaps, flows: openFlows, home: editHome, money: editMoney, rec: openRecurring, targets: editTargets, baseline: editBaseline, assump: editAssump, prices: openPrices,
+  el.querySelectorAll('[data-s]').forEach(b => b.onclick = () => ({ export: exportData, code: openCode, import: importData, paste: openPaste, snaps: openSnaps, flows: openFlows, home: editHome, money: editMoney, rec: openRecurring, targets: editTargets, baseline: editBaseline, assump: editAssump, prices: openPrices,
     pin: () => { showLock('chg0'); }, autolock: () => editSheet('Bloqueo automático', [{ k: 'autolock_min', l: 'Minutos en segundo plano', t: 'num', dec: 0 }], S.settings, d => { S.settings.autolock_min = Math.max(0, d.autolock_min || 0); }),
     lock: () => lock(), wipe: () => { if (confirm('Se borrarán todos tus datos de este móvil. ¿Has exportado una copia?') && confirm('¿Seguro? No se puede deshacer.')) { localStorage.removeItem(LS); S = null; KEY = null; closeAllSheets(); $('#view').innerHTML = ''; $('#tabs').classList.add('hide'); showLock('new1'); } } })[b.dataset.s]());
 }
@@ -1004,14 +1007,94 @@ function openPaste() {
     catch (e) { el.querySelector('#pasteErrT').textContent = e.message; err.classList.remove('hide'); err.scrollIntoView({ block: 'nearest' }); }
   };
 }
+
+// ---------- Importar con código ----------
+const APP_VERSION = 'v1.2';
+const CODE_GIST = '23ba1f5b792eca7086bf700cd048b22a'; // gist secreto con la copia cifrada (sin datos en claro)
+const normCode = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+async function fetchCodeBox() {
+  let r;
+  try { r = await fetch('https://api.github.com/gists/' + CODE_GIST, { cache: 'no-store', headers: { Accept: 'application/vnd.github+json' } }); }
+  catch (e) { throw new Error('No hay conexión o GitHub no responde. Comprueba que tienes internet e inténtalo de nuevo.'); }
+  if (r.status === 404) throw new Error('La copia cifrada ya no está disponible. Pídeme que la vuelva a preparar.');
+  if (!r.ok) throw new Error('No se pudo descargar la copia (error ' + r.status + '). Inténtalo de nuevo en unos minutos.');
+  const g = await r.json(); const f = Object.values(g.files || {})[0];
+  if (!f) throw new Error('La copia cifrada está vacía. Avísame.');
+  let txt = f.content;
+  if (f.truncated && f.raw_url) { const rr = await fetch(f.raw_url, { cache: 'no-store' }); txt = await rr.text(); }
+  const box = JSON.parse(txt);
+  if (!box || box.format !== 'patrimonio-codigo') throw new Error('La copia descargada no tiene el formato esperado. Avísame.');
+  return box;
+}
+async function decryptCodeBox(box, code) {
+  const c = normCode(code);
+  if (c.length < 8) throw new Error('Escribe el código completo (12 caracteres, por ejemplo XXXX-XXXX-XXXX).');
+  const salt = PL.b64.dec(box.salt);
+  const key = await PL.deriveKey(crypto.subtle, c, salt, box.iter || 300000);
+  let buf;
+  try { buf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: PL.b64.dec(box.iv) }, key, PL.b64.dec(box.ct)); }
+  catch (e) { throw new Error('El código no es correcto. Revísalo: son 12 caracteres en tres grupos (no lleva ni 0, ni O, ni 1, ni I).'); }
+  let bytes = new Uint8Array(buf);
+  if (box.zip === 'gzip') {
+    if (typeof DecompressionStream === 'undefined') throw new Error('Este navegador es demasiado antiguo para descomprimir los datos. Actualiza el navegador o avísame.');
+    bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+  }
+  return parseImportText(new TextDecoder().decode(bytes));
+}
+function openCode() {
+  const el = openSheet('Importar con código', '<div class="note" style="margin-top:0">Escribe el código que te he pasado (12 caracteres, da igual mayúsculas o guiones). La app descarga una copia cifrada de tus datos y la abre con ese código.</div>' +
+    '<div class="f"><label class="fl" for="codeIn">Código</label><input class="in" id="codeIn" inputmode="text" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="20" placeholder="XXXX-XXXX-XXXX" style="text-align:center;font-size:24px;font-weight:800;letter-spacing:.12em;font-family:ui-monospace,Menlo,Consolas,monospace"></div>' +
+    '<div class="alert bad hide" id="codeErr"><span class="e">⚠️</span><span id="codeErrT"></span></div>' +
+    '<div style="margin-top:16px"><button class="btn primary" id="codeGo">Importar</button></div><div class="tiny" id="codeSt" style="margin-top:8px;text-align:center"></div>');
+  const inp = el.querySelector('#codeIn'), err = el.querySelector('#codeErr'), btn = el.querySelector('#codeGo'), st = el.querySelector('#codeSt');
+  inp.oninput = () => { err.classList.add('hide'); const c = normCode(inp.value).slice(0, 12); inp.value = c.replace(/(.{4})(?=.)/g, '$1-'); };
+  const go = async () => {
+    err.classList.add('hide'); btn.disabled = true; st.textContent = 'Descargando la copia cifrada…';
+    try {
+      if (normCode(inp.value).length < 8) throw new Error('Escribe el código completo (12 caracteres, por ejemplo XXXX-XXXX-XXXX).');
+      const box = await fetchCodeBox();
+      st.textContent = 'Abriendo tus datos…'; await new Promise(r => setTimeout(r, 30));
+      const d = await decryptCodeBox(box, inp.value);
+      applyImport(d);
+    } catch (e) { el.querySelector('#codeErrT').textContent = e.message; err.classList.remove('hide'); st.textContent = ''; }
+    btn.disabled = false;
+  };
+  btn.onclick = go; inp.onkeydown = e => { if (e.key === 'Enter') go(); };
+  setTimeout(() => inp.focus(), 250);
+}
+
+// ---------- Versión y actualizaciones ----------
+let updReg = null, hadController = false;
+function showUpdateBanner() {
+  if (document.getElementById('updbar')) return;
+  const b = document.createElement('div'); b.id = 'updbar'; b.className = 'updbar';
+  b.innerHTML = '<span>Hay una versión nueva</span><button id="updgo">Actualizar</button>';
+  document.body.appendChild(b);
+  b.querySelector('#updgo').onclick = () => { b.querySelector('#updgo').textContent = 'Actualizando…'; if (updReg && updReg.waiting) updReg.waiting.postMessage({ type: 'SKIP_WAITING' }); location.reload(); };
+}
+function setupUpdates() {
+  if (!('serviceWorker' in navigator) || location.protocol !== 'https:') return;
+  hadController = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!hadController) { hadController = true; return; } if (reloaded) return; reloaded = true; showUpdateBanner(); });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+    updReg = reg;
+    const check = () => reg.update().catch(() => { });
+    check();
+    setInterval(check, 30 * 60000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+    reg.addEventListener('updatefound', () => { const w = reg.installing; if (!w) return; w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) showUpdateBanner(); }); });
+    if (reg.waiting && navigator.serviceWorker.controller) showUpdateBanner();
+  }).catch(() => { });
+}
 function onboarding() {
-  const el = openSheet('Bienvenido', '<div class="card hero"><h3>Tu patrimonio, en tu móvil</h3><div class="sub">Tus datos se guardan solo aquí, cifrados con tu PIN. Para empezar, importa el archivo de datos iniciales que te he preparado o empieza desde cero.</div></div><div style="display:grid;gap:10px;margin-top:16px"><button class="btn primary" id="obpaste">Pegar datos</button><button class="btn ghost" id="obimp">Importar archivo .json</button><button class="btn ghost" id="obempty">Empezar vacío</button></div><div class="warnbox">Acuérdate: si olvidas el PIN solo podrás recuperar los datos con una copia exportada. Exporta una copia de vez en cuando (Ajustes → Exportar).</div>');
-  el.querySelector('#obimp').onclick = importData; el.querySelector('#obpaste').onclick = openPaste; el.querySelector('#obempty').onclick = () => closeSheet();
+  const el = openSheet('Bienvenido', '<div class="card hero"><h3>Tu patrimonio, en tu móvil</h3><div class="sub">Tus datos se guardan solo aquí, cifrados con tu PIN. Para empezar, pulsa «Importar con código» y escribe el código que te he pasado.</div></div><div style="display:grid;gap:10px;margin-top:16px"><button class="btn primary" id="obcode">🔑 Importar con código</button><button class="btn ghost" id="obpaste">Pegar datos</button><button class="btn ghost" id="obimp">Importar archivo .json</button><button class="btn ghost" id="obempty">Empezar vacío</button></div><div class="warnbox">Acuérdate: si olvidas el PIN solo podrás recuperar los datos con una copia exportada. Exporta una copia de vez en cuando (Ajustes → Exportar).</div><div class="tiny" style="text-align:center;margin-top:14px">Patrimonio ' + APP_VERSION + '</div>');
+  el.querySelector('#obcode').onclick = openCode; el.querySelector('#obimp').onclick = importData; el.querySelector('#obpaste').onclick = openPaste; el.querySelector('#obempty').onclick = () => closeSheet();
 }
 
 // ---------- Arranque ----------
 window.__pat = { get S() { return S; }, applyImport, parseImportText, PM, PL, valueRows, render, lock };
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
+setupUpdates();
 showLock(localStorage.getItem(LS) ? 'unlock' : 'new1');
 
 </script>
