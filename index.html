@@ -108,6 +108,9 @@ select.in{appearance:none;-webkit-appearance:none;background-image:linear-gradie
 .warnbox{background:rgba(255,181,69,.08);border:1px solid rgba(255,181,69,.35);color:#ffd79a;border-radius:14px;padding:11px 12px;font-size:13.5px;margin-top:12px;text-align:left;line-height:1.45}
 .seg{display:flex;background:var(--s2);border:1px solid var(--line);border-radius:12px;padding:3px;gap:3px}.seg button{flex:1;height:34px;border-radius:9px;font-size:13.5px;font-weight:750;color:var(--mu)}.seg button.on{background:var(--s3);color:var(--tx)}
 .hide{display:none!important}
+.sypill{font-size:12px;padding:0 11px;min-height:34px;border:0}
+.cfopt{border:1.5px solid var(--line);border-radius:14px;padding:10px 12px;text-align:left;background:var(--s2);min-height:68px;width:100%}.cfopt.on{border-color:var(--ac);background:rgba(94,242,181,.08)}.cfopt .val{font-weight:800;font-size:16px;margin-top:3px;word-break:break-word;line-height:1.25}
+details.note summary{list-style:none}details.note summary::-webkit-details-marker{display:none}details.note summary:after{content:" ▾"}
 a{color:var(--ac2)}
 </style>
 </head>
@@ -116,6 +119,7 @@ a{color:var(--ac2)}
 <nav id="tabs" class="tabbar hide"></nav>
 <script src="logic.js"></script>
 <script src="model.js"></script>
+<script src="sync.js"></script>
 <script>
 
 'use strict';
@@ -155,7 +159,7 @@ function defaults() {
     schema_version: 1, app: 'patrimonio', created: new Date().toISOString(),
     settings: { include_home: true, monthly_spend: 0, monthly_income: 0, bonus_amount: 0, bonus_month: 2, rf: 0.02, stale_fund: 5, stale_stock: 2, autolock_min: 2, contrib_before: null, contrib_before_date: null, browser_fullscreen: true,
       assumptions: { eq: { R: 0.065, s: 0.155 }, bond: { R: 0.03, s: 0.05 }, cash: { R: 0.02, s: 0.005 }, corr_eb: 0.2, inflation: 0.02, sims: 5000, seed: 20261214, years: 10, grow_contrib: true, scenarios: [0.02, 0.05, 0.07], goal_amount: 100000, goal_date: '' } },
-    assets: [], snapshots: [], flows: [], recurring: [], rules: [],
+    assets: [], snapshots: [], flows: [], recurring: [], rules: [], tombstones: {},
     goals: { car: { asset_id: null, asset_ids: [], target: 0, deadline: '', expected_return: 0.05 }, pension: { asset_id: null, limit: 1500, prior: {} }, emergency: { min_months: 4 } }
   };
 }
@@ -169,6 +173,7 @@ function fix(st) { // completa claves que falten (importaciones antiguas o parci
   car.asset_ids = car.asset_ids.filter(id => st.assets.some(a => a.id === id)); car.asset_id = car.asset_ids[0] || null;
   if (car.expected_return == null) car.expected_return = 0.05;
   if (st.settings.browser_fullscreen == null) st.settings.browser_fullscreen = true;
+  if (!st.tombstones || typeof st.tombstones !== 'object' || Array.isArray(st.tombstones)) st.tombstones = {};
   return st;
 }
 const A = id => S.assets.find(a => a.id === id);
@@ -178,6 +183,8 @@ const lastSnap = () => S.snapshots.slice().sort((a, b) => PL.parseD(b.date) - PL
 // ---------- Cifrado y guardado ----------
 async function persist() {
   if (!S || !KEY) return;
+  const changed = stampNow(); // marca updated_at y lápidas (para la sincronización)
+  if (changed && SY) { SY.dirty = true; SYNC.seq++; persistSync(); if (syncCfg()) schedulePush(); refreshSyncUI(); }
   const box = await PL.encryptJSON(crypto, KEY, SALT, S);
   localStorage.setItem(LS, JSON.stringify(box));
 }
@@ -185,10 +192,14 @@ function save(now) { clearTimeout(saveT); if (now) return persist(); saveT = set
 async function unlockWith(pin) {
   const box = JSON.parse(localStorage.getItem(LS));
   const salt = PL.b64.dec(box.salt); const key = await PL.deriveKey(crypto.subtle, pin, salt, box.iter);
-  const st = await PL.decryptJSON(crypto, key, box); KEY = key; SALT = salt; S = fix(st); return true;
+  const st = await PL.decryptJSON(crypto, key, box); KEY = key; SALT = salt; SESSION_PIN = pin; KEYCACHE = {}; S = PS.migrate(fix(st)); PREVREC = PS.toRecords(S); await loadSync(); return true;
 }
-async function setPin(pin) { SALT = crypto.getRandomValues(new Uint8Array(16)); KEY = await PL.deriveKey(crypto.subtle, pin, SALT); await persist(); }
-function lock() { clearTimeout(saveT); if (S && KEY) persist(); S = null; KEY = null; closeAllSheets(); $('#view').innerHTML = ''; $('#tabs').classList.add('hide'); showLock('unlock'); }
+async function setPin(pin) {
+  const bak = KEY && localStorage.getItem(LSB) ? await readBak() : null;
+  SALT = crypto.getRandomValues(new Uint8Array(16)); KEY = await PL.deriveKey(crypto.subtle, pin, SALT); SESSION_PIN = pin; KEYCACHE = {};
+  await persist(); if (SY) await persistSync(); if (bak) await writeBak(bak.state, bak.why);
+}
+function lock() { clearTimeout(saveT); if (S && KEY) { persist(); persistSync(); } S = null; KEY = null; resetSyncMem(); closeAllSheets(); $('#view').innerHTML = ''; $('#tabs').classList.add('hide'); showLock('unlock'); }
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { hiddenAt = Date.now(); if (S) save(true); }
   else if (S && hiddenAt && Date.now() - hiddenAt > (S.settings.autolock_min || 2) * 60000) lock();
@@ -202,7 +213,7 @@ function showLock(mode, msg) {
   el.innerHTML = '<div class="logo">' + ic('logo') + '</div><h1>' + t[0] + '</h1><div class="sub" id="pinmsg">' + esc(msg || t[1]) + '</div>' +
     '<div class="dots" id="dots"></div><div class="pad">' + [1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => '<button data-k="' + n + '">' + n + '</button>').join('') +
     '<button class="k2" data-k="del">Borrar</button><button data-k="0">0</button><button class="k2" data-k="ok" style="color:var(--ac)">OK</button></div>' +
-    (mode === 'new1' ? '<div class="warnbox" style="max-width:340px">Importante: si olvidas el PIN no hay forma de recuperar los datos del móvil. Solo podrás recuperarlos con una copia exportada (Ajustes → Exportar).</div>' : '') +
+    (mode === 'new1' ? '<div class="warnbox" style="max-width:340px">Importante: si olvidas el PIN no hay forma de recuperar los datos del móvil. Solo podrás recuperarlos con una copia exportada (Ajustes → Exportar).</div><div class="tiny" style="max-width:340px;margin-top:10px;text-align:center">¿Ya usas Patrimonio en otro equipo? Crea aquí <b>el mismo PIN</b> y después descarga tus datos.</div>' : '') +
     (mode === 'unlock' ? '<button class="tiny" style="margin-top:22px;text-decoration:underline" data-k="forgot">¿Has olvidado el PIN?</button>' : '') +
     (mode.startsWith('chg') ? '<button class="btn ghost sm inline" style="margin-top:18px" data-k="cancel">Cancelar</button>' : '');
   el.classList.remove('hide'); drawDots();
@@ -228,15 +239,19 @@ async function pinKey(k) {
   if (pinMode === 'new1' || pinMode === 'chg1') { pinFirst = pin; return showLock(pinMode === 'new1' ? 'new2' : 'chg2'); }
   if (pinMode === 'new2' || pinMode === 'chg2') {
     if (pin !== pinFirst) return showLock(pinMode === 'new2' ? 'new1' : 'chg1', 'No coinciden. Vuelve a empezar.');
-    if (pinMode === 'new2') { S = fix(defaults()); await setPin(pin); $('#lock').classList.add('hide'); startApp(); onboarding(); }
-    else { await setPin(pin); $('#lock').classList.add('hide'); toast('PIN cambiado'); }
+    if (pinMode === 'new2') { S = PS.migrate(fix(defaults())); PREVREC = PS.toRecords(S); SY = defSY(); await setPin(pin); $('#lock').classList.add('hide'); startApp(); onboarding(); }
+    else {
+      const old = SESSION_PIN; if (syncCfg()) { try { await syncNow('pin', { noOpen: true }); } catch (e) { } } // pon al día GitHub con el PIN antiguo antes de cambiarlo
+      await setPin(pin); if (SY && SY.token) { SY.dirty = true; SY.old_pin = old; SYNC.error = null; persistSync(); if (SY.enabled) schedulePush(); refreshSyncUI(); }
+      $('#lock').classList.add('hide'); toast('PIN cambiado' + (syncCfg() ? '. Cámbialo también en tus otros equipos' : ''));
+    }
   }
 }
 function forgotPin() {
   const el = $('#lock'); el.innerHTML = '<div class="logo">' + ic('lock') + '</div><h1>PIN olvidado</h1><div class="warnbox" style="max-width:360px">Tus datos están cifrados con el PIN y no se pueden abrir sin él. La única forma de recuperarlos es borrar los datos de este móvil, crear un PIN nuevo e importar tu última copia exportada (el archivo .json).</div>' +
     '<div style="width:100%;max-width:340px;margin-top:18px;display:grid;gap:10px"><button class="btn danger" id="wipe">Borrar datos y empezar de nuevo</button><button class="btn ghost" id="back">Volver</button></div>';
   $('#back').onclick = () => showLock('unlock');
-  $('#wipe').onclick = () => { if (confirm('¿Seguro? Se borrarán los datos cifrados de este móvil. Esto no se puede deshacer.') && confirm('Última confirmación: ¿borrar todo?')) { localStorage.removeItem(LS); showLock('new1'); } };
+  $('#wipe').onclick = () => { if (confirm('¿Seguro? Se borrarán los datos cifrados de este móvil. Esto no se puede deshacer.') && confirm('Última confirmación: ¿borrar todo?')) { wipeLocal(); showLock('new1'); } };
 }
 document.addEventListener('click', e => { const b = e.target.closest('#lock [data-k]'); if (b) pinKey(b.dataset.k); });
 document.addEventListener('keydown', e => { if ($('#lock') && !$('#lock').classList.contains('hide') && $('#dots')) { if (/^\d$/.test(e.key)) pinKey(e.key); else if (e.key === 'Backspace') pinKey('del'); else if (e.key === 'Enter') pinKey('ok'); } });
@@ -282,9 +297,9 @@ const sheets = [];
 function openSheet(title, body, opts) {
   opts = opts || {}; const el = document.createElement('div'); el.className = 'sheet';
   el.innerHTML = '<div class="shead"><button class="iconbtn" data-x="close" aria-label="Cerrar">' + ic(sheets.length ? 'back' : 'close') + '</button><div class="t">' + esc(title) + '</div>' + (opts.right || '') + '</div><div class="sbody">' + body + '</div>';
-  document.body.appendChild(el); sheets.push(el); el.querySelector('[data-x=close]').onclick = () => closeSheet(); document.body.style.overflow = 'hidden'; return el;
+  document.body.appendChild(el); sheets.push(el); el.querySelector('[data-x=close]').onclick = () => closeSheet(); if (opts.safe) el.dataset.safe = '1'; document.body.style.overflow = 'hidden'; return el;
 }
-function closeSheet() { const el = sheets.pop(); if (el) el.remove(); const top = sheets[sheets.length - 1]; if (top && top._refresh) top._refresh(); if (!sheets.length) document.body.style.overflow = ''; if (S) render(); }
+function closeSheet() { const el = sheets.pop(); if (el) el.remove(); const top = sheets[sheets.length - 1]; if (top && top._refresh) top._refresh(); if (!sheets.length) document.body.style.overflow = ''; if (S) render(); if (SYNC.defer && !uiBusy()) setTimeout(() => syncNow('diferido'), 50); }
 function closeAllSheets() { while (sheets.length) sheets.pop().remove(); document.body.style.overflow = ''; }
 // Formularios: [{k, l, t:'text'|'num'|'pct'|'date'|'month'|'sel'|'bool'|'area', o:[[v,l]], dec, hint, half, cls}]
 function getK(o, k) { return k.split('.').reduce((x, p) => x == null ? undefined : x[p], o); }
@@ -465,10 +480,10 @@ function editCar() {
 const TABS = [['inicio', 'Inicio', 'home'], ['cartera', 'Cartera', 'wallet'], ['cierre', 'Cierre', 'check'], ['objetivos', 'Objetivos', 'target'], ['analisis', 'Análisis', 'chart']];
 function startApp() {
   $('#tabs').innerHTML = TABS.map(([k, l, i]) => '<button class="tab" data-tab="' + k + '">' + ic(i) + l + '</button>').join(''); $('#tabs').classList.remove('hide');
-  render(); loadPrices();
+  render(); loadPrices(); syncStart();
 }
 function header(title, sub) {
-  return '<div class="top"><div><h1>' + esc(title) + '</h1>' + (sub ? '<div class="sub">' + sub + '</div>' : '') + '</div><div class="row" style="flex:0 0 auto;gap:8px">' + fsHeaderBtn() + '<button class="iconbtn" data-a="lock" aria-label="Bloquear">' + ic('lock') + '</button><button class="iconbtn" data-a="ajustes" aria-label="Ajustes">' + ic('gear') + '</button></div></div>';
+  return '<div class="top"><div><h1>' + esc(title) + '</h1>' + (sub ? '<div class="sub">' + sub + '</div>' : '') + '</div><div class="row" style="flex:0 0 auto;gap:8px">' + syncPill() + fsHeaderBtn() + '<button class="iconbtn" data-a="lock" aria-label="Bloquear">' + ic('lock') + '</button><button class="iconbtn" data-a="ajustes" aria-label="Ajustes">' + ic('gear') + '</button></div></div>';
 }
 function render() {
   if (!S) return; $$('.tab').forEach(t => t.classList.toggle('on', t.dataset.tab === TAB));
@@ -482,7 +497,7 @@ document.addEventListener('click', e => {
   const t = e.target.closest('[data-tab]'); if (t) { TAB = t.dataset.tab; if (TAB === 'cierre') UI.close = null; window.scrollTo(0, 0); render(); return; }
   const b = e.target.closest('[data-a]'); if (!b || !S) return; const a = b.dataset.a, id = b.dataset.id;
   const acts = {
-    lock: () => lock(), ajustes: () => openAjustes(), fs: () => { fsTried = true; requestFS().then(() => render()); }, home: () => { S.settings.include_home = !S.settings.include_home; save(); UI.keepScroll = true; render(); },
+    lock: () => lock(), ajustes: () => openAjustes(), sync: () => (SYNC.conflict ? openConflicts() : openSync()), fs: () => { fsTried = true; requestFS().then(() => render()); }, home: () => { S.settings.include_home = !S.settings.include_home; save(); UI.keepScroll = true; render(); },
     asset: () => openAsset(id), addAsset: () => editAsset(null, b.dataset.type), refresh: async () => { toast('Actualizando precios…'); await loadPrices(true); toast(P ? 'Precios del ' + (P.updated ? new Date(P.updated).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : '—') : 'Sin conexión'); },
     alloc: () => { UI.alloc = b.dataset.v; UI.keepScroll = true; render(); }, arch: () => { UI.cartArch = !UI.cartArch; UI.keepScroll = true; render(); },
     goclose: () => { TAB = 'cierre'; UI.close = null; window.scrollTo(0, 0); render(); }, tab: () => { TAB = b.dataset.v; window.scrollTo(0, 0); render(); },
@@ -976,13 +991,14 @@ function openAjustes() {
     sec('Mi dinero', [['home', 'Vivienda e hipoteca', home.map(a => a.name + ' ' + fE(a.balance, 0)).join(' · ') || 'sin configurar'], ['money', 'Ingresos y gastos', 'Nómina ' + fE(S.settings.monthly_income, 0) + ' · gasto ' + fE(S.settings.monthly_spend, 0) + '/mes'], ['rec', 'Aportaciones fijas', S.recurring.filter(r => r.active !== false).map(r => r.name).join(', ') || 'ninguna'], ['targets', 'Asignación objetivo de fondos', ''], ['baseline', 'Aportado antes de la app', S.settings.contrib_before != null ? fE(S.settings.contrib_before, 0) : 'se usa el valor inicial']]) +
     sec('Análisis', [['assump', 'Hipótesis de proyección y tipo sin riesgo', 'RV ' + fP(S.settings.assumptions.eq.R, 1) + ' · rf ' + fP(S.settings.rf, 1)], ['prices', 'Precios automáticos', 'Actualizados ' + pupd]]) +
     sec('Pantalla', [['fs', 'Pantalla completa en el navegador', fsSupported() ? (S.settings.browser_fullscreen !== false ? 'Activada: al primer toque' : 'Desactivada') + (isInstalled() ? ' · instalada en la pantalla de inicio' : '') : (isIOS() ? 'No disponible aquí. En iPhone: añádela a la pantalla de inicio' : 'No disponible en este navegador')]]) +
+    sec('Sincronización', [['sync', 'Sincronización entre equipos', syncCfg() ? PILLS[syncStatus()][1] + (SY.last_sync ? ' · ' + fmtDT(SY.last_sync) : '') : 'Desactivada · mismos datos en el móvil y en el PC']]) +
     sec('Seguridad', [['pin', 'Cambiar PIN', ''], ['autolock', 'Bloqueo automático', 'Tras ' + S.settings.autolock_min + ' min en segundo plano'], ['lock', 'Bloquear ahora', '']]) +
-    '<h2>Zona peligrosa</h2><button class="btn danger" data-s="wipe">Borrar todos los datos de este móvil</button><div class="note">Patrimonio · tus datos solo viven en este móvil, cifrados con tu PIN (AES-GCM, clave derivada con PBKDF2). El código está en GitHub, tus cifras no.</div><div class="tiny" style="text-align:center;margin-top:10px">Patrimonio ' + APP_VERSION + '</div>');
+    '<h2>Zona peligrosa</h2><button class="btn danger" data-s="wipe">Borrar todos los datos de este móvil</button><div class="note">Patrimonio · tus datos solo viven en este móvil, cifrados con tu PIN (AES-GCM, clave derivada con PBKDF2). El código está en GitHub, tus cifras no.</div><div class="tiny" style="text-align:center;margin-top:10px">Patrimonio ' + APP_VERSION + '</div>', { safe: true });
   el._refresh = () => { el.remove(); sheets.splice(sheets.indexOf(el), 1); openAjustes(); };
   el.querySelectorAll('[data-s]').forEach(b => b.onclick = () => ({ export: exportData, code: openCode, import: importData, paste: openPaste, snaps: openSnaps, flows: openFlows, home: editHome, money: editMoney, rec: openRecurring, targets: editTargets, baseline: editBaseline, assump: editAssump, prices: openPrices,
-    fs: () => editFullscreen(),
+    fs: () => editFullscreen(), sync: () => openSync(),
     pin: () => { showLock('chg0'); }, autolock: () => editSheet('Bloqueo automático', [{ k: 'autolock_min', l: 'Minutos en segundo plano', t: 'num', dec: 0 }], S.settings, d => { S.settings.autolock_min = Math.max(0, d.autolock_min || 0); }),
-    lock: () => lock(), wipe: () => { if (confirm('Se borrarán todos tus datos de este móvil. ¿Has exportado una copia?') && confirm('¿Seguro? No se puede deshacer.')) { localStorage.removeItem(LS); S = null; KEY = null; closeAllSheets(); $('#view').innerHTML = ''; $('#tabs').classList.add('hide'); showLock('new1'); } } })[b.dataset.s]());
+    lock: () => lock(), wipe: () => { if (confirm('Se borrarán todos tus datos de este equipo (los de GitHub no se tocan). ¿Has exportado una copia?') && confirm('¿Seguro? No se puede deshacer.')) { wipeLocal(); closeAllSheets(); $('#view').innerHTML = ''; $('#tabs').classList.add('hide'); showLock('new1'); } } })[b.dataset.s]());
 }
 function editHome() {
   const h = S.assets.find(a => a.type === 'inmueble' && !a.archived), m = S.assets.find(a => a.type === 'deuda' && !a.archived);
@@ -1095,7 +1111,7 @@ function openPaste() {
 }
 
 // ---------- Importar con código ----------
-const APP_VERSION = 'v1.3';
+const APP_VERSION = 'v1.4';
 const CODE_GIST = '23ba1f5b792eca7086bf700cd048b22a'; // gist secreto con la copia cifrada (sin datos en claro)
 const normCode = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 async function fetchCodeBox() {
@@ -1174,12 +1190,198 @@ function setupUpdates() {
   }).catch(() => { });
 }
 function onboarding() {
-  const el = openSheet('Bienvenido', '<div class="card hero"><h3>Tu patrimonio, en tu móvil</h3><div class="sub">Tus datos se guardan solo aquí, cifrados con tu PIN. Para empezar, pulsa «Importar con código» y escribe el código que te he pasado.</div></div><div style="display:grid;gap:10px;margin-top:16px"><button class="btn primary" id="obcode">🔑 Importar con código</button><button class="btn ghost" id="obpaste">Pegar datos</button><button class="btn ghost" id="obimp">Importar archivo .json</button><button class="btn ghost" id="obempty">Empezar vacío</button></div><div class="warnbox">Acuérdate: si olvidas el PIN solo podrás recuperar los datos con una copia exportada. Exporta una copia de vez en cuando (Ajustes → Exportar).</div><div class="tiny" style="text-align:center;margin-top:14px">Patrimonio ' + APP_VERSION + '</div>');
-  el.querySelector('#obcode').onclick = openCode; el.querySelector('#obimp').onclick = importData; el.querySelector('#obpaste').onclick = openPaste; el.querySelector('#obempty').onclick = () => closeSheet();
+  const el = openSheet('Bienvenido', '<div class="card hero"><h3>Tu patrimonio, en tus equipos</h3><div class="sub">Tus datos se guardan cifrados con tu PIN. Si ya usas la app en otro equipo, pulsa «Tengo datos en otro equipo». Si es tu primera vez, usa «Importar con código».</div></div><div style="display:grid;gap:10px;margin-top:16px"><button class="btn primary" id="objoin">🔄 Tengo datos en otro equipo</button><button class="btn" id="obcode">🔑 Importar con código</button><button class="btn ghost" id="obpaste">Pegar datos</button><button class="btn ghost" id="obimp">Importar archivo .json</button><button class="btn ghost" id="obempty">Empezar vacío</button></div><div class="warnbox">Acuérdate: si olvidas el PIN solo podrás recuperar los datos con una copia exportada. Exporta una copia de vez en cuando (Ajustes → Exportar).</div><div class="tiny" style="text-align:center;margin-top:14px">Patrimonio ' + APP_VERSION + '</div>', { safe: true });
+  el.querySelector('#objoin').onclick = openJoin; el.querySelector('#obcode').onclick = openCode; el.querySelector('#obimp').onclick = importData; el.querySelector('#obpaste').onclick = openPaste; el.querySelector('#obempty').onclick = () => closeSheet();
+}
+
+// ---------- Sincronización entre equipos ----------
+// Los datos viajan a GitHub SOLO cifrados (AES-GCM con clave derivada de tu PIN). Ver sync.js.
+const LSS = 'patrimonio.sync', LSB = 'patrimonio.backup';
+let SY = null, PREVREC = null, SESSION_PIN = '', KEYCACHE = {}, pushT = null, pollT = null, spChain = Promise.resolve(), carryTok = '';
+const SYNC = { busy: false, again: false, defer: false, seq: 0, error: null, conflict: null, conflictSig: '', choices: {}, lastTry: 0, offline: false, retryT: null, show: false, sEl: null, cEl: null };
+const randHex = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => b.toString(16).padStart(2, '0')).join('');
+const defSY = () => ({ v: 1, enabled: false, token: '', device: randHex(4), last_sync: null, base: null, base_sha: null, dirty: false, old_pin: null });
+function persistSync() {
+  if (!SY || !KEY) return spChain; const k = KEY, sl = SALT, d = PS.clone(SY);
+  spChain = spChain.then(async () => localStorage.setItem(LSS, JSON.stringify(await PL.encryptJSON(crypto, k, sl, d)))).catch(() => { }); return spChain;
+}
+async function loadSync() { try { SY = Object.assign(defSY(), await PL.decryptJSON(crypto, KEY, JSON.parse(localStorage.getItem(LSS)))); } catch (e) { SY = defSY(); } }
+async function writeBak(st, why) { if (!KEY) return; localStorage.setItem(LSB, JSON.stringify(await PL.encryptJSON(crypto, KEY, SALT, { at: new Date().toISOString(), why: why || '', state: st }))); }
+async function readBak() { try { return await PL.decryptJSON(crypto, KEY, JSON.parse(localStorage.getItem(LSB))); } catch (e) { return null; } }
+function resetSyncMem() { clearTimeout(pushT); clearTimeout(SYNC.retryT); clearInterval(pollT); pollT = null; SY = null; PREVREC = null; SESSION_PIN = ''; KEYCACHE = {}; Object.assign(SYNC, { busy: false, again: false, defer: false, error: null, conflict: null, conflictSig: '', choices: {}, offline: false, sEl: null, cEl: null }); }
+function wipeLocal() { localStorage.removeItem(LS); localStorage.removeItem(LSS); localStorage.removeItem(LSB); resetSyncMem(); S = null; KEY = null; }
+const syncCfg = () => !!(SY && SY.enabled && SY.token);
+const uiBusy = () => sheets.some(s => !s.dataset.safe);
+function stampNow() { const r = PS.stamp(PREVREC, S, new Date().toISOString()); PREVREC = r.recs; return r.changed; }
+function syncStatus() {
+  if (!syncCfg()) return 'off'; if (SYNC.busy) return 'sync'; if (SYNC.error && SYNC.error.hard) return 'error'; if (SYNC.conflict) return 'conflict';
+  if (SYNC.error || SYNC.offline || SYNC.defer || SY.dirty) return 'pending'; return 'ok';
+}
+const PILLS = { ok: ['ac', 'Sincronizado'], sync: ['blue', 'Sincronizando…'], pending: ['warn', 'Pendiente'], error: ['bad', 'Error'], conflict: ['bad', 'Conflicto'] };
+const pillHTML = s => '<span class="pill ' + PILLS[s][0] + '">' + PILLS[s][1] + '</span>';
+function syncPill() { const s = syncStatus(); if (s === 'off') return ''; return '<button class="pill ' + PILLS[s][0] + ' sypill" data-a="sync" data-st="' + s + '">' + PILLS[s][1] + '</button>'; }
+function refreshSyncUI() { $$('.sypill').forEach(el => { el.outerHTML = syncPill(); }); if (syncStatus() !== 'off') $$('.top .row').forEach(r => { if (!r.querySelector('.sypill') && r.querySelector('[data-a=ajustes]')) r.insertAdjacentHTML('afterbegin', syncPill()); }); updateSyncSheet(); updateConflicts(); }
+const fmtDT = iso => iso ? new Date(iso).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : '';
+
+function schedulePush() { clearTimeout(pushT); pushT = setTimeout(() => syncNow('cambio'), window.__SYNC_DEBOUNCE != null ? window.__SYNC_DEBOUNCE : 3000); }
+function scheduleRetry(ms) { clearTimeout(SYNC.retryT); SYNC.retryT = setTimeout(() => syncNow('reintento'), ms); }
+async function applyRemote(st) {
+  if (!PS.isEmptyState(S)) await writeBak(S, 'antes de recibir cambios de otro equipo');
+  const n = fix(PS.clone(st)); for (const k of PS.DEVICE_SETTINGS) if (S.settings[k] !== undefined) n.settings[k] = S.settings[k];
+  PS.migrate(n); S = n; PREVREC = PS.toRecords(S); MCcache = null; await persist(); UI.keepScroll = true; render();
+}
+async function syncNow(reason, o) {
+  o = o || {};
+  if (!S || !KEY || !syncCfg()) return { ok: false, code: 'off' };
+  if (SYNC.busy) { SYNC.again = true; return { ok: false, code: 'busy' }; }
+  if (navigator.onLine === false) { SYNC.offline = true; refreshSyncUI(); return { ok: false, code: 'red', msg: PS.MSG.red }; }
+  SYNC.busy = true; SYNC.again = false; SYNC.lastTry = Date.now(); clearTimeout(pushT); clearTimeout(SYNC.retryT); refreshSyncUI();
+  let out; const key0 = KEY;
+  try {
+    await persist(); const seq = SYNC.seq;
+    const remote = PS.createRemote({ token: SY.token, fetch: (u, i) => fetch(u, i) });
+    const choices = o.choices || SYNC.choices || {};
+    const res = await PS.syncOnce({ remote, pin: SESSION_PIN, oldPin: SY.old_pin || null, cache: KEYCACHE, local: PS.forSync(S), base: SY.base, baseSha: SY.base_sha, dirty: SY.dirty, choices, device: SY.device });
+    if (!S || KEY !== key0) { SYNC.busy = false; return { ok: false, code: 'off' }; }
+    SYNC.offline = false; SYNC.error = null; const moved = SYNC.seq !== seq;
+    if (res.status === 'conflicto') {
+      SYNC.conflict = res; const sig = res.conflicts.map(c => c.id).join('|'), isNew = sig !== SYNC.conflictSig; SYNC.conflictSig = sig;
+      if ((isNew || o.interactive) && !document.hidden && !(o.noOpen)) setTimeout(openConflicts, 0);
+      out = { ok: true, status: 'conflicto' };
+    } else {
+      SYNC.conflict = null; SYNC.conflictSig = ''; SYNC.choices = {};
+      if (res.status === 'subido') { SY.base = PS.forSync(res.state); SY.base_sha = res.sha; SY.dirty = moved; if (moved) SYNC.again = true; SY.old_pin = null; }
+      else if (res.status === 'sin-cambios') { SY.base_sha = res.sha; }
+      else if (res.status === 'descargado' || res.status === 'fusionado') {
+        if (moved) SYNC.again = true;
+        else if (res.changedLocal && uiBusy()) SYNC.defer = true;
+        else { if (res.changedLocal) { await applyRemote(res.state); toast('Datos actualizados desde otro equipo'); } SY.base = PS.forSync(res.state); SY.base_sha = res.sha; SY.dirty = false; SY.old_pin = null; SYNC.defer = false; }
+      }
+      if (res.status !== 'sin-datos-remotos') SY.last_sync = new Date().toISOString();
+      await persistSync(); out = { ok: true, status: res.status };
+    }
+  } catch (e) {
+    const soft = ['red', 'limite', 'servidor', 'ocupado'].includes(e.code);
+    SYNC.error = { code: e.code || 'x', msg: PS.explain(e), hard: !soft }; if (e.code === 'red') SYNC.offline = true;
+    out = { ok: false, code: e.code, msg: SYNC.error.msg }; if (soft) scheduleRetry(e.code === 'limite' ? 300000 : 60000);
+  }
+  SYNC.busy = false; refreshSyncUI();
+  if (SYNC.again) { SYNC.again = false; setTimeout(() => syncNow('de nuevo'), 150); }
+  return out;
+}
+function syncStart() {
+  if (!syncCfg()) { refreshSyncUI(); return; }
+  syncNow('abrir'); clearInterval(pollT); pollT = setInterval(() => { if (S && syncCfg() && !document.hidden) syncNow('periódica'); }, 180000);
+}
+window.addEventListener('online', () => { SYNC.offline = false; if (S && syncCfg()) syncNow('conexión'); });
+window.addEventListener('offline', () => { if (S && syncCfg()) { SYNC.offline = true; refreshSyncUI(); } });
+const syncFocus = () => { if (S && syncCfg() && Date.now() - SYNC.lastTry > (window.__SYNC_THROTTLE != null ? window.__SYNC_THROTTLE : 15000)) syncNow('foco'); };
+window.addEventListener('focus', syncFocus);
+document.addEventListener('visibilitychange', () => { if (!S || !syncCfg()) return; if (document.hidden) { if (SY.dirty) syncNow('segundo plano'); } else syncFocus(); });
+
+// ---------- Pantalla Sincronización (Ajustes) ----------
+const TOKEN_HELP = '<details class="note"><summary style="cursor:pointer;font-weight:700">¿Cómo consigo el token?</summary><ol style="padding-left:18px;margin:8px 0 0;line-height:1.55"><li>Abre <b>github.com/settings/personal-access-tokens</b> en el navegador del móvil (no en la app de GitHub).</li><li>Abre tu token (el que creaste para gym-data) → <b>Edit</b> → <b>Repository access</b> → añade <b>patrimonio-data</b> → <b>Contents: Read and write</b> → <b>Update</b>.</li><li>Pega aquí el mismo token. Editar no cambia su valor.</li></ol></details>';
+function tokenField(val) {
+  return '<div class="f"><label class="fl" for="syTok">Token de GitHub</label><div class="row" style="gap:8px"><input class="in" id="syTok" type="' + (SYNC.show ? 'text' : 'password') + '" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="github_pat_…" value="' + esc(val || '') + '" style="flex:1"><button type="button" class="iconbtn" id="syEye" aria-label="Mostrar u ocultar el token">' + (SYNC.show ? '🙈' : '👁') + '</button></div><div class="tiny" style="margin-top:5px">Se guarda cifrado en este equipo y nunca se incluye en las copias exportadas.</div></div>';
+}
+function openSync() {
+  const el = openSheet('Sincronización', '<div id="syDyn"></div>', { safe: true }); SYNC.sEl = el; updateSyncSheet(true);
+}
+async function updateSyncSheet(first) {
+  const el = SYNC.sEl; if (!el || !document.body.contains(el) || !SY) return; const dyn = el.querySelector('#syDyn'); if (!dyn) return;
+  const typed = first ? SY.token : (el.querySelector('#syTok') ? el.querySelector('#syTok').value : SY.token);
+  const st = syncStatus(), bak = localStorage.getItem(LSB) ? await readBak() : null;
+  let h = '<div class="note" style="margin-top:0">Tus datos se guardan en tu repositorio privado <b>patrimonio-data</b> de GitHub, siempre <b>cifrados con tu PIN</b>: GitHub solo ve texto cifrado. Usa el <b>mismo PIN</b> y el <b>mismo token</b> en el móvil y en el PC.</div>';
+  h += '<div class="card" style="margin-top:12px"><button type="button" class="sw" id="syTg"><div><div style="font-weight:750">Sincronización automática</div><div class="tiny">' + (SY.enabled ? 'Activada' : 'Desactivada') + '</div></div><span class="tg ' + (SY.enabled ? 'on' : '') + '"></span></button></div>';
+  h += '<div class="card" style="margin-top:12px"><div class="between"><b>Estado</b>' + (st === 'off' ? '<span class="pill">Desactivada</span>' : pillHTML(st)) + '</div><div class="tiny" style="margin-top:6px">Última sincronización: ' + (SY.last_sync ? fmtDT(SY.last_sync) : 'todavía ninguna') + (SY.dirty ? ' · hay cambios pendientes de enviar' : '') + '</div>' +
+    (SYNC.error ? '<div class="alert ' + (SYNC.error.hard ? 'bad' : 'warn') + '"><span class="e">' + (SYNC.error.hard ? '⚠️' : '📡') + '</span><span id="syErr">' + esc(SYNC.error.msg) + '</span></div>' : '') +
+    (SYNC.conflict ? '<button class="alert bad" id="syCf"><span class="e">⚠️</span><span>Hay ' + SYNC.conflict.conflicts.length + ' cambios distintos en este equipo y en otro. Toca para elegir cuál conservar.</span></button>' : '') + '</div>';
+  h += '<div class="card" style="margin-top:12px">' + tokenField(typed) + TOKEN_HELP + '</div>';
+  h += '<div style="display:grid;gap:10px;margin-top:14px"><button class="btn primary" id="syNow">' + ic('refresh') + ' Sincronizar ahora</button>' +
+    (bak ? '<button class="btn ghost" id="syRestore">Restaurar copia anterior · ' + fmtDT(bak.at) + '</button>' : '') +
+    (SY.token ? '<button class="btn danger sm" id="syOff">Quitar el token y desactivar</button>' : '') + '</div>';
+  dyn.innerHTML = h;
+  const readTok = () => { const v = (dyn.querySelector('#syTok').value || '').trim().replace(/\s+/g, ''); if (v !== SY.token) { SY.token = v; SYNC.error = null; persistSync(); } return v; };
+  dyn.querySelector('#syEye').onclick = () => { const i = dyn.querySelector('#syTok'); SYNC.show = !SYNC.show; i.type = SYNC.show ? 'text' : 'password'; dyn.querySelector('#syEye').textContent = SYNC.show ? '🙈' : '👁'; };
+  dyn.querySelector('#syTok').onchange = readTok;
+  dyn.querySelector('#syTg').onclick = () => { const tok = readTok(); if (!SY.enabled && !tok) { toast('Pega primero el token de GitHub'); dyn.querySelector('#syTok').focus(); return; } SY.enabled = !SY.enabled; persistSync(); if (SY.enabled) { syncStart(); } else { clearInterval(pollT); clearTimeout(pushT); } refreshSyncUI(); };
+  dyn.querySelector('#syNow').onclick = async () => {
+    const tok = readTok(); if (!tok) { toast('Pega primero el token de GitHub'); dyn.querySelector('#syTok').focus(); return; }
+    if (!SY.enabled) { SY.enabled = true; persistSync(); clearInterval(pollT); pollT = setInterval(() => { if (S && syncCfg() && !document.hidden) syncNow('periódica'); }, 180000); }
+    const r = await syncNow('manual', { interactive: true });
+    if (r.ok && r.status === 'sin-datos-remotos') toast('En GitHub aún no hay datos'); else if (r.ok && r.status !== 'conflicto') toast('Sincronizado'); else if (!r.ok && r.code !== 'busy') toast('No se pudo sincronizar');
+  };
+  const cf = dyn.querySelector('#syCf'); if (cf) cf.onclick = openConflicts;
+  const rs = dyn.querySelector('#syRestore'); if (rs) rs.onclick = restoreBak;
+  const off = dyn.querySelector('#syOff'); if (off) off.onclick = () => { if (!confirm('Se desactivará la sincronización y se borrará el token de este equipo. Tus datos de aquí y los de GitHub no se tocan.')) return; SY.token = ''; SY.enabled = false; SY.base = null; SY.base_sha = null; SY.dirty = false; SYNC.error = null; SYNC.conflict = null; clearInterval(pollT); persistSync(); refreshSyncUI(); };
+}
+async function restoreBak() {
+  const b = await readBak(); if (!b) { toast('No hay copia anterior'); return; }
+  if (!confirm('Se restaurarán tus datos tal como estaban el ' + fmtDT(b.at) + ' (' + (b.why || 'copia automática') + ').\n\nTus datos actuales quedarán guardados como copia anterior. ¿Restaurar?')) return;
+  await writeBak(S, 'antes de restaurar'); S = fix(PS.clone(b.state)); MCcache = null; await save(true); closeAllSheets(); render(); toast('Copia restaurada');
+}
+
+// ---------- Conflictos ----------
+const FIELD_ES = { name: 'Nombre', units: 'Participaciones', balance: 'Saldo', avg_price: 'Precio medio', price: 'Precio', own: 'Tu parte', rate: 'Tipo de interés', payment: 'Cuota', purchase_price: 'Precio de compra', broker: 'Broker', type: 'Tipo', bucket: 'Bucket', region: 'Región', ter: 'Comisión (TER)', archived: 'Archivado', note: 'Nota', date: 'Fecha', amount: 'Importe', kind: 'Clase', monthly_spend: 'Gasto mensual', monthly_income: 'Ingreso mensual', bonus_amount: 'Bonus', bonus_month: 'Mes del bonus', target: 'Objetivo', deadline: 'Fecha límite', expected_return: 'Rentabilidad esperada', limit: 'Límite', min_months: 'Meses mínimos', include_home: 'Incluir vivienda', active: 'Activa', drop: 'Caída', action: 'Acción', confirmed: 'Confirmada', contrib_before: 'Aportado antes de la app', rf: 'Tipo sin riesgo', total: 'Total' };
+function recLabel(key) {
+  const sts = [SYNC.conflict.local, SYNC.conflict.remoteState], [kind, id] = key.split(':'); const find = (arr, i) => { for (const s of sts) { const x = (s[arr] || []).find(y => y.id === i); if (x) return x; } return null; };
+  if (key === 'settings') return 'Ajustes generales'; if (kind === 'goal') return { car: 'Hucha del coche', pension: 'Plan de pensiones', emergency: 'Colchón de emergencia' }[id] || 'Objetivo';
+  if (kind === 'asset') { const a = find('assets', id); return a ? a.name : 'Activo'; } if (kind === 'lot') { const a = find('assets', id); return 'Operación de ' + (a ? a.name : 'un activo'); }
+  if (kind === 'snapshot') { const s = find('snapshots', id); return 'Cierre del ' + (s ? PL.fmtDate(s.date) : 'mes'); } if (kind === 'flow') { const f = find('flows', id); return 'Movimiento' + (f && f.date ? ' del ' + PL.fmtDate(f.date) : ''); }
+  if (kind === 'recurring') { const r = find('recurring', id); return 'Aportación fija: ' + (r ? r.name : ''); } if (kind === 'rule') { const r = find('rules', id); return 'Regla: ' + (r ? r.action : ''); } return key;
+}
+function assetNameAny(id) { for (const s of [SYNC.conflict.local, SYNC.conflict.remoteState]) { const a = (s.assets || []).find(x => x.id === id); if (a) return a.name; } return id; }
+function fieldLabel(f) { const p = f.split('/'); if (p[0] === 'values' && p[1]) return 'Valor de ' + assetNameAny(p[1]); if (p.length === 1) return FIELD_ES[f] || f.replace(/_/g, ' '); return p.map(x => FIELD_ES[x] || x.replace(/_/g, ' ')).join(' › '); }
+function cfVal(c, side) {
+  const v = c[side]; if (c.kind === 'deleted') return v === 'eliminado' ? 'Eliminado' : 'Se conserva (con cambios)';
+  if (v === undefined) return '(sin valor)'; if (v === null) return '—'; if (typeof v === 'number') return (/^(balance|payment|purchase_price|amount|avg_price|price|monthly_spend|monthly_income|bonus_amount|target|limit|contrib_before|values\/)/.test(c.field || '') ? fE(v, Number.isInteger(v) ? 0 : 2) : v.toLocaleString('es-ES', { maximumFractionDigits: 6 })); if (typeof v === 'boolean') return v ? 'Sí' : 'No';
+  if (typeof v === 'string') return v === '' ? '(vacío)' : (/^\d{4}-\d{2}-\d{2}$/.test(v) ? PL.fmtDate(v) : v); return JSON.stringify(v);
+}
+function openConflicts() {
+  if (!SYNC.conflict) return; if (SYNC.cEl && document.body.contains(SYNC.cEl)) { updateConflicts(); return; }
+  SYNC.cEl = openSheet('Elige qué conservar', '<div id="cfDyn"></div>', { safe: true }); updateConflicts();
+}
+function updateConflicts() {
+  const el = SYNC.cEl; if (!el || !document.body.contains(el)) return; if (!SYNC.conflict) { closeSheet(); SYNC.cEl = null; return; }
+  const dyn = el.querySelector('#cfDyn'); const cs = SYNC.conflict.conflicts, ch = SYNC.choices, done = cs.filter(c => ch[c.id]).length;
+  let h = '<div class="note" style="margin-top:0">Has cambiado lo mismo en este equipo y en otro. Elige con qué te quedas en cada caso. <b>Hasta que lo resuelvas no se guarda nada en GitHub</b> y tus datos de aquí siguen intactos.</div>' +
+    '<div class="grid2" style="margin-top:12px"><button class="btn sm ghost" data-cfall="local">Todo de este equipo</button><button class="btn sm ghost" data-cfall="remote">Todo del otro equipo</button></div>';
+  for (const c of cs) {
+    h += '<div class="card" style="margin-top:12px"><div style="font-weight:800">' + esc(recLabel(c.key)) + '</div><div class="tiny" style="margin-bottom:8px">' + (c.kind === 'deleted' ? 'Eliminado en un equipo y modificado en el otro' : esc(fieldLabel(c.field))) + '</div><div class="grid2">' +
+      [['local', 'Este equipo'], ['remote', 'Otro equipo']].map(([s, l]) => '<button type="button" class="cfopt ' + (ch[c.id] === s ? 'on' : '') + '" data-cf="' + esc(c.id) + '" data-v="' + s + '"><div class="tiny">' + l + '</div><div class="val">' + esc(cfVal(c, s)) + '</div></button>').join('') + '</div></div>';
+  }
+  h += '<div style="margin-top:16px"><button class="btn primary" id="cfGo"' + (done < cs.length ? ' disabled' : '') + '>Aplicar y sincronizar' + (done < cs.length ? ' (' + done + '/' + cs.length + ')' : '') + '</button></div>';
+  dyn.innerHTML = h;
+  dyn.querySelectorAll('[data-cf]').forEach(b => b.onclick = () => { SYNC.choices[b.dataset.cf] = b.dataset.v; updateConflicts(); });
+  dyn.querySelectorAll('[data-cfall]').forEach(b => b.onclick = () => { for (const c of cs) SYNC.choices[c.id] = b.dataset.cfall; updateConflicts(); });
+  dyn.querySelector('#cfGo').onclick = async () => { if (done < cs.length) return; const choices = Object.assign({}, SYNC.choices); closeSheet(); SYNC.cEl = null; const r = await syncNow('conflicto', { choices, interactive: true }); if (r.ok && r.status !== 'conflicto') toast('Conflictos resueltos y sincronizado'); };
+}
+
+// ---------- Equipo nuevo: descargar datos de otro equipo ----------
+function openJoin() {
+  const el = openSheet('Datos de otro equipo', '<div class="note" style="margin-top:0">Descarga los datos que ya tienes en GitHub (siempre cifrados). Necesitas dos cosas: <b>el mismo PIN</b> que usas en el otro equipo (el que acabas de crear aquí) y <b>tu token de GitHub</b>.</div>' +
+    '<div class="card" style="margin-top:12px">' + tokenField(carryTok) + TOKEN_HELP + '</div><div class="alert bad hide" id="jnErr"><span class="e">⚠️</span><span id="jnErrT"></span></div>' +
+    '<div style="display:grid;gap:10px;margin-top:16px"><button class="btn primary" id="jnGo">Descargar mis datos</button><button class="btn ghost hide" id="jnPin">Crear otro PIN</button></div><div class="tiny" id="jnSt" style="text-align:center;margin-top:8px"></div>', { safe: true });
+  const $e = s => el.querySelector(s);
+  $e('#syEye').onclick = () => { SYNC.show = !SYNC.show; $e('#syTok').type = SYNC.show ? 'text' : 'password'; $e('#syEye').textContent = SYNC.show ? '🙈' : '👁'; };
+  $e('#jnPin').onclick = () => { carryTok = ($e('#syTok').value || '').trim(); if (!confirm('Se creará un PIN nuevo en este equipo (no hay datos que perder). Usa el mismo que en el otro equipo.')) return; wipeLocal(); closeAllSheets(); $('#view').innerHTML = ''; $('#tabs').classList.add('hide'); showLock('new1', 'Crea el MISMO PIN que usas en el otro equipo'); };
+  $e('#jnGo').onclick = async () => {
+    const tok = ($e('#syTok').value || '').trim().replace(/\s+/g, ''); $e('#jnErr').classList.add('hide'); $e('#jnPin').classList.add('hide');
+    if (!tok) { $e('#jnErrT').textContent = 'Pega primero tu token de GitHub.'; $e('#jnErr').classList.remove('hide'); return; }
+    $e('#jnGo').disabled = true; $e('#jnSt').textContent = 'Descargando y abriendo tus datos…';
+    SY.token = tok; SY.enabled = true; SY.base = null; SY.base_sha = null; await persistSync(); carryTok = '';
+    const r = await syncNow('unirse', { interactive: true, noOpen: false });
+    $e('#jnSt').textContent = ''; $e('#jnGo').disabled = false;
+    if (r.ok && (r.status === 'descargado' || r.status === 'fusionado')) { clearInterval(pollT); pollT = setInterval(() => { if (S && syncCfg() && !document.hidden) syncNow('periódica'); }, 180000); closeAllSheets(); render(); toast('Datos descargados'); return; }
+    if (r.ok && r.status === 'conflicto') return;
+    SY.enabled = false; persistSync(); SYNC.error = null; refreshSyncUI();
+    $e('#jnErrT').textContent = r.ok ? 'En GitHub todavía no hay datos. Sincroniza primero desde el otro equipo (Ajustes → Sincronización).' : r.msg; $e('#jnErr').classList.remove('hide');
+    if (r.code === 'pin') $e('#jnPin').classList.remove('hide');
+  };
 }
 
 // ---------- Arranque ----------
-window.__pat = { get S() { return S; }, applyImport, parseImportText, PM, PL, valueRows, render, lock };
+window.__pat = { save, get S() { return S; }, get SY() { return SY; }, SYNC, syncNow, applyImport, parseImportText, PM, PL, valueRows, render, lock };
 setupUpdates();
 showLock(localStorage.getItem(LS) ? 'unlock' : 'new1');
 
