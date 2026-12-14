@@ -108,6 +108,17 @@ select.in{appearance:none;-webkit-appearance:none;background-image:linear-gradie
 .warnbox{background:rgba(255,181,69,.08);border:1px solid rgba(255,181,69,.35);color:#ffd79a;border-radius:14px;padding:11px 12px;font-size:13.5px;margin-top:12px;text-align:left;line-height:1.45}
 .seg{display:flex;background:var(--s2);border:1px solid var(--line);border-radius:12px;padding:3px;gap:3px}.seg button{flex:1;height:34px;border-radius:9px;font-size:13.5px;font-weight:750;color:var(--mu)}.seg button.on{background:var(--s3);color:var(--tx)}
 .hide{display:none!important}
+.seg.scroll{overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}.seg.scroll::-webkit-scrollbar{display:none}.seg.scroll button{flex:0 0 auto;padding:0 13px;white-space:nowrap}
+.crow.fund{grid-template-columns:minmax(0,1fr) 112px;padding-left:12px;margin-left:10px;border-left:2px solid var(--line);border-top:0;padding-top:6px;padding-bottom:6px}
+.crow.fund .in{height:40px}.crow.fund .d>b{color:var(--ac)}
+.fsum{margin:6px 0 4px 10px;padding:9px 12px;border-radius:12px;background:var(--s2);font-size:13px;display:grid;gap:3px}
+.dcard{display:block;width:100%;text-align:left;background:linear-gradient(135deg,rgba(126,166,255,.10),rgba(94,242,181,.06));border-color:rgba(126,166,255,.3)}
+.dcard .dt{font-weight:800;font-size:16px;margin-top:4px}.dcard .ds{font-size:13px;color:var(--mu);margin-top:4px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.linkb{background:none;color:var(--ac2);font-weight:700;font-size:13px;padding:8px 0 0;text-decoration:underline}
+.md{font-size:14.5px;line-height:1.55}.md h4{margin:14px 0 4px;font-size:15px}.md p{margin:8px 0}.md ul,.md ol{padding-left:20px;margin:8px 0}.md li{margin:3px 0}.md code{background:var(--s3);padding:1px 5px;border-radius:6px;font-size:13px}.md a{color:var(--ac2)}
+.alert.info{border-color:rgba(126,166,255,.35);background:rgba(126,166,255,.07)}
+.list>.it.arow{padding-left:10px;border-radius:4px}.arow .v b{display:block;font-size:15px}.arow .v small i{font-style:normal;font-size:10.5px;opacity:.8;margin-left:3px;text-transform:uppercase}
+.tg.sm{width:40px;height:24px}
 .sypill{font-size:12px;padding:0 11px;min-height:34px;border:0}
 .cfopt{border:1.5px solid var(--line);border-radius:14px;padding:10px 12px;text-align:left;background:var(--s2);min-height:68px;width:100%}.cfopt.on{border-color:var(--ac);background:rgba(94,242,181,.08)}.cfopt .val{font-weight:800;font-size:16px;margin-top:3px;word-break:break-word;line-height:1.25}
 details.note summary{list-style:none}details.note summary::-webkit-details-marker{display:none}details.note summary:after{content:" ▾"}
@@ -120,6 +131,7 @@ a{color:var(--ac2)}
 <script src="logic.js"></script>
 <script src="model.js"></script>
 <script src="sync.js"></script>
+<script src="analysis.js"></script>
 <script>
 
 'use strict';
@@ -152,12 +164,12 @@ const CK = '<svg viewBox="0 0 24 24"><path d="M5 12l5 5L20 7"/></svg>';
 
 // ---------- Estado ----------
 const LS = 'patrimonio.v1', LSP = 'patrimonio.prices';
-let S = null, KEY = null, SALT = null, P = null, LIVE = { crypto: {}, fx: null }, TAB = 'inicio', UI = { alloc: 'tipo', cartArch: false, close: null, proj: null, anTab: 'evolucion' };
+let S = null, KEY = null, SALT = null, P = null, LIVE = { crypto: {}, fx: null }, TAB = 'inicio', UI = { alloc: 'tipo', cartArch: false, close: null, proj: null, anTab: 'resumen', anPeriod: 'month', anSort: 'ret' };
 let hiddenAt = 0, saveT = null;
 function defaults() {
   return {
     schema_version: 1, app: 'patrimonio', created: new Date().toISOString(),
-    settings: { include_home: true, monthly_spend: 0, monthly_income: 0, bonus_amount: 0, bonus_month: 2, rf: 0.02, stale_fund: 5, stale_stock: 2, autolock_min: 2, contrib_before: null, contrib_before_date: null, browser_fullscreen: true,
+    settings: { include_home: true, monthly_spend: 0, monthly_income: 0, bonus_amount: 0, bonus_month: 2, rf: 0.02, stale_fund: 5, stale_stock: 2, autolock_min: 2, contrib_before: null, contrib_before_date: null, browser_fullscreen: true, dinerin_summary: true, drift_thr: 0.05, big_move_thr: 0.1,
       assumptions: { eq: { R: 0.065, s: 0.155 }, bond: { R: 0.03, s: 0.05 }, cash: { R: 0.02, s: 0.005 }, corr_eb: 0.2, inflation: 0.02, sims: 5000, seed: 20261214, years: 10, grow_contrib: true, scenarios: [0.02, 0.05, 0.07], goal_amount: 100000, goal_date: '' } },
     assets: [], snapshots: [], flows: [], recurring: [], rules: [], tombstones: {},
     goals: { car: { asset_id: null, asset_ids: [], target: 0, deadline: '', expected_return: 0.05 }, pension: { asset_id: null, limit: 1500, prior: {} }, emergency: { min_months: 4 } }
@@ -174,6 +186,7 @@ function fix(st) { // completa claves que falten (importaciones antiguas o parci
   if (car.expected_return == null) car.expected_return = 0.05;
   if (st.settings.browser_fullscreen == null) st.settings.browser_fullscreen = true;
   if (!st.tombstones || typeof st.tombstones !== 'object' || Array.isArray(st.tombstones)) st.tombstones = {};
+  PA.migrateEmergency(st); // v1.5: cuentas del colchón (Trade Republic + BBVA por defecto)
   return st;
 }
 const A = id => S.assets.find(a => a.id === id);
@@ -192,7 +205,7 @@ function save(now) { clearTimeout(saveT); if (now) return persist(); saveT = set
 async function unlockWith(pin) {
   const box = JSON.parse(localStorage.getItem(LS));
   const salt = PL.b64.dec(box.salt); const key = await PL.deriveKey(crypto.subtle, pin, salt, box.iter);
-  const st = await PL.decryptJSON(crypto, key, box); KEY = key; SALT = salt; SESSION_PIN = pin; KEYCACHE = {}; S = PS.migrate(fix(st)); PREVREC = PS.toRecords(S); await loadSync(); return true;
+  const st = await PL.decryptJSON(crypto, key, box); KEY = key; SALT = salt; SESSION_PIN = pin; KEYCACHE = {}; PREVREC = PS.toRecords(PS.migrate(PS.clone(st))); S = PS.migrate(fix(st)); await loadSync(); await loadComments(); return true;
 }
 async function setPin(pin) {
   const bak = KEY && localStorage.getItem(LSB) ? await readBak() : null;
@@ -480,7 +493,7 @@ function editCar() {
 const TABS = [['inicio', 'Inicio', 'home'], ['cartera', 'Cartera', 'wallet'], ['cierre', 'Cierre', 'check'], ['objetivos', 'Objetivos', 'target'], ['analisis', 'Análisis', 'chart']];
 function startApp() {
   $('#tabs').innerHTML = TABS.map(([k, l, i]) => '<button class="tab" data-tab="' + k + '">' + ic(i) + l + '</button>').join(''); $('#tabs').classList.remove('hide');
-  render(); loadPrices(); syncStart();
+  render(); UI.pricesP = loadPrices(); syncStart(); save();
 }
 function header(title, sub) {
   return '<div class="top"><div><h1>' + esc(title) + '</h1>' + (sub ? '<div class="sub">' + sub + '</div>' : '') + '</div><div class="row" style="flex:0 0 auto;gap:8px">' + syncPill() + fsHeaderBtn() + '<button class="iconbtn" data-a="lock" aria-label="Bloquear">' + ic('lock') + '</button><button class="iconbtn" data-a="ajustes" aria-label="Ajustes">' + ic('gear') + '</button></div></div>';
@@ -497,7 +510,7 @@ document.addEventListener('click', e => {
   const t = e.target.closest('[data-tab]'); if (t) { TAB = t.dataset.tab; if (TAB === 'cierre') UI.close = null; window.scrollTo(0, 0); render(); return; }
   const b = e.target.closest('[data-a]'); if (!b || !S) return; const a = b.dataset.a, id = b.dataset.id;
   const acts = {
-    lock: () => lock(), ajustes: () => openAjustes(), sync: () => (SYNC.conflict ? openConflicts() : openSync()), fs: () => { fsTried = true; requestFS().then(() => render()); }, home: () => { S.settings.include_home = !S.settings.include_home; save(); UI.keepScroll = true; render(); },
+    lock: () => lock(), ajustes: () => openAjustes(), dcom: () => openComment(COM.list[0]), dprev: () => openComments(), anper: () => { UI.anPeriod = b.dataset.v; UI.keepScroll = true; render(); }, ansort: () => { UI.anSort = b.dataset.v; UI.keepScroll = true; render(); }, sync: () => (SYNC.conflict ? openConflicts() : openSync()), fs: () => { fsTried = true; requestFS().then(() => render()); }, home: () => { S.settings.include_home = !S.settings.include_home; save(); UI.keepScroll = true; render(); },
     asset: () => openAsset(id), addAsset: () => editAsset(null, b.dataset.type), refresh: async () => { toast('Actualizando precios…'); await loadPrices(true); toast(P ? 'Precios del ' + (P.updated ? new Date(P.updated).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : '—') : 'Sin conexión'); },
     alloc: () => { UI.alloc = b.dataset.v; UI.keepScroll = true; render(); }, arch: () => { UI.cartArch = !UI.cartArch; UI.keepScroll = true; render(); },
     goclose: () => { TAB = 'cierre'; UI.close = null; window.scrollTo(0, 0); render(); }, tab: () => { TAB = b.dataset.v; window.scrollTo(0, 0); render(); },
@@ -515,7 +528,7 @@ function alerts(c, M) {
   if (!ls) out.push(['bad', '📥', 'Aún no hay datos. Importa tu copia en Ajustes → Datos.', 'ajustes']);
   else if (PL.daysBetween(ls.date, t) >= 28) out.push(['warn', '🗓️', 'Toca cerrar el mes: el último cierre es del ' + PL.fmtDate(ls.date) + '.', 'goclose']);
   const stale = c.rows.filter(r => r.stale); if (stale.length) out.push(['warn', '⏱️', stale.length + ' precio' + (stale.length > 1 ? 's' : '') + ' sin actualizar: ' + stale.map(r => r.a.name).slice(0, 3).join(', ') + (stale.length > 3 ? '…' : ''), 'tab', 'cartera']);
-  const em = emergency(c); if (em && em.months < em.min) out.push(['bad', '🛟', 'Colchón bajo: cubre ' + fN(em.months, 1) + ' meses de gasto (mínimo ' + em.min + ').', 'tab', 'objetivos']);
+  const em = emergency(c); if (em.below) out.push(['bad', '🛟', 'Colchón bajo: cubre ' + fN(em.months, 1) + ' meses de gasto (mínimo ' + em.min + ').', 'tab', 'objetivos']);
   for (const r of ruleStatus()) { if (r.dd == null) continue; if (r.hit) out.push(['bad', '🧨', 'Regla activada: ' + r.rule.action, 'tab', 'objetivos']); else if (r.toGo > -0.05) out.push(['warn', '🧨', 'Cerca del umbral −' + fN(r.rule.drop * 100, 0) + ' %: faltan ' + fP(-r.toGo, 1) + ' de caída.', 'tab', 'objetivos']); }
   const big = c.rows.filter(r => r.a.type === 'accion' && r.cost > 0 && r.value / r.cost - 1 >= 0.5); if (big.length) out.push(['ok', '🚀', big.map(r => r.a.name).join(', ') + ' con +50 % o más: candidata' + (big.length > 1 ? 's' : '') + ' a rotar plusvalías.', 'tab', 'cartera']);
   const eth = c.rows.filter(r => r.a.ethics_flag || (r.a.type === 'accion' && PL.ethicsHit(r.a.name, r.a.ticker))); if (eth.length) out.push(['warn', '⚖️', 'Revisa tus exclusiones éticas: ' + eth.map(r => r.a.name).join(', '), 'tab', 'cartera']);
@@ -738,7 +751,7 @@ function recDate(r, prev, date) { // fecha de la aportación recurrente dentro d
   return d;
 }
 function closeModel() {
-  const C = UI.close || (UI.close = { date: todayISO(), recOn: {}, recAmt: {}, units: {}, price: {}, bal: {}, extra: [], income: null });
+  const C = UI.close || (UI.close = { date: todayISO(), recOn: {}, recAmt: {}, units: {}, price: {}, bal: {}, fund: {}, extra: [], income: null }); C.fund = C.fund || {};
   const date = C.date || todayISO(); const ls = lastSnap(); const prev = ls ? ls.date : null; const ym = date.slice(0, 7);
   const cx = ctx(); const recs = S.recurring.filter(r => r.active !== false).map(r => {
     const done = S.flows.some(f => f.rec_id === r.id && prev && PL.parseD(f.date) > PL.parseD(prev) && PL.parseD(f.date) <= PL.parseD(date));
@@ -748,7 +761,7 @@ function closeModel() {
   const cur = valueRows(); const vals = {}; cur.rows.forEach(x => vals[x.a.id] = x.value);
   const contrib = {}; const flows = [];
   for (const x of recs) { if (!x.on || !(x.amt > 0)) continue;
-    if (x.r.mode === 'rebalanceo') { const R = PL.rebalance(rebalFunds(cur), x.amt); x.split = R.rows.filter(q => q.buy > 0.005); x.split.forEach(q => { contrib[q.id] = (contrib[q.id] || 0) + q.buy; flows.push({ date: x.date, from: x.r.from || null, to: q.id, amount: PL.r2(q.buy), type: 'aportacion', rec_id: x.r.id, note: x.r.name }); }); }
+    if (x.r.mode === 'rebalanceo') { const ov = {}; for (const k of Object.keys(C.fund)) if (k.startsWith(x.r.id + '|')) ov[k.slice(x.r.id.length + 1)] = C.fund[k]; x.plan = PA.fundPlan(rebalFunds(cur), x.amt, ov); x.plan.rows.forEach(q => { if (q.real > 0.004) { contrib[q.id] = (contrib[q.id] || 0) + q.real; flows.push({ date: x.date, from: x.r.from || null, to: q.id, amount: PL.r2(q.real), type: 'aportacion', rec_id: x.r.id, note: x.r.name }); } }); }
     else if (x.r.to) { contrib[x.r.to] = (contrib[x.r.to] || 0) + x.amt; if (x.r.from) contrib[x.r.from] = (contrib[x.r.from] || 0) - x.amt; flows.push({ date: x.date, from: x.r.from || null, to: x.r.to, amount: x.amt, type: x.r.from ? 'traspaso' : 'aportacion', rec_id: x.r.id, note: x.r.name }); }
   }
   for (const e of C.extra) if (e.amount > 0 && (e.to || e.from)) { flows.push(Object.assign({}, e)); if (e.to) contrib[e.to] = (contrib[e.to] || 0) + e.amount; if (e.from) contrib[e.from] = (contrib[e.from] || 0) - e.amount; }
@@ -763,13 +776,25 @@ function closeModel() {
   const m = Number(date.slice(5, 7)); const income = C.income != null ? C.income : (S.settings.monthly_income || 0) + (m === Number(S.settings.bonus_month) ? (S.settings.bonus_amount || 0) : 0);
   return { C, date, prev, ls, recs, rows, flows, fin, home, perf, perfFlow, prevT, r, income };
 }
+const fundDiffHTML = q => q.overridden && Math.abs(q.diff) >= 0.005 ? '· <b class="' + sgn(q.diff) + '">' + fEs(q.diff) + ' vs sugerido</b>' : '';
+function fundSumHTML(x) { const pl = x.plan; const ok = Math.abs(pl.diff) < 0.005; return '<div class="between"><span>Total real</span><b>' + fE(pl.total) + '</b></div><div class="between"><span>Plan del mes</span><span>' + fE(pl.plan) + '</span></div><div class="between"><span>Diferencia con el plan</span><b class="' + (ok ? 'pos' : sgn(pl.diff)) + '">' + (ok ? 'cuadra ✓' : fEs(pl.diff)) + '</b></div>'; }
+function fundRowsHTML(x) {
+  const pl = x.plan; if (!pl) return '';
+  if (!pl.rows.length) return '<div class="tiny" style="padding:6px 0 2px 12px">Define el % objetivo de tus fondos (Ajustes → Asignación objetivo) para repartir la aportación.</div>';
+  return pl.rows.map(q => '<div class="crow fund"><div><div class="n">' + esc(A(q.id).name) + '</div><div class="d">Sugerido <b>' + fE(q.suggested) + '</b> · ahora ' + fP(q.curPct, 1) + ' (obj. ' + fP(q.targetPct, 0) + ') <span data-fh="' + x.r.id + '|' + q.id + '">' + fundDiffHTML(q) + '</span></div></div><input class="in num" inputmode="decimal" data-c="fund" data-id="' + x.r.id + '|' + q.id + '" value="' + fN(q.real, 2).replace(/\./g, '') + '" aria-label="Importe real en ' + esc(A(q.id).name) + '"></div>').join('') +
+    '<div class="fsum" data-fsum="' + x.r.id + '">' + fundSumHTML(x) + '</div><button class="btn sm ghost fres ' + (pl.rows.some(q => q.overridden) ? '' : 'hide') + '" data-c="fundreset" data-id="' + x.r.id + '" style="margin:2px 0 6px 10px;width:auto">Volver a lo sugerido</button>';
+}
+function recRowHTML(x) {
+  const reb = x.r.mode === 'rebalanceo';
+  return '<div class="crow rec"><button class="ck ' + (x.on ? 'on' : '') + '" data-c="recOn" data-id="' + x.r.id + '">' + CK + '</button><div><div class="n">' + esc(x.r.name) + '</div><div class="d">' + (x.done ? 'ya registrada este periodo · ' : '') + (reb ? 'plan del mes, repartido por fondo abajo · ' : '') + PL.fmtDate(x.date) + '</div></div><input class="in num" inputmode="decimal" data-c="recAmt" data-id="' + x.r.id + '" value="' + fN(x.amt, 2).replace(/\./g, '') + '"></div>' + (reb && x.on ? fundRowsHTML(x) : '');
+}
 function vCierre() {
   const M = closeModel(); const C = M.C;
   const mn = new Date(PL.parseD(M.date)); 
   let h = header('Cierre de mes', M.prev ? 'Último cierre: ' + PL.fmtDate(M.prev) : 'Primer cierre') +
     '<div class="card"><div class="grid2"><div class="f"><label class="fl">Fecha del cierre</label><input class="in" type="date" id="cdate" value="' + M.date + '"></div><div class="f"><label class="fl">Ingreso neto del mes</label><input class="in num" inputmode="decimal" data-c="income" value="' + fN(M.income, 2).replace(/\./g, '') + '"></div></div>' +
     '<div class="tiny" style="margin-top:8px">Todo viene relleno con los precios de hoy y tus aportaciones fijas. Corrige solo lo que no cuadre y guarda.</div></div>';
-  h += '<h2>1 · Aportaciones del mes</h2><div class="card">' + (M.recs.length ? M.recs.map(x => '<div class="crow rec"><button class="ck ' + (x.on ? 'on' : '') + '" data-c="recOn" data-id="' + x.r.id + '">' + CK + '</button><div><div class="n">' + esc(x.r.name) + '</div><div class="d">' + (x.done ? 'ya registrada este periodo · ' : '') + PL.fmtDate(x.date) + (x.split && x.on ? ' · ' + x.split.map(q => esc(A(q.id).name) + ' ' + fE(q.buy, 0)).join(', ') : '') + '</div></div><input class="in num" inputmode="decimal" data-c="recAmt" data-id="' + x.r.id + '" value="' + fN(x.amt, 2).replace(/\./g, '') + '"></div>').join('') : '<div class="sub">No tienes aportaciones fijas. Añádelas en Ajustes.</div>') +
+  h += '<h2>1 · Aportaciones del mes</h2><div class="card">' + (M.recs.length ? M.recs.map(recRowHTML).join('') : '<div class="sub">No tienes aportaciones fijas. Añádelas en Ajustes.</div>') +
     (C.extra.length ? C.extra.map((e, i) => '<div class="crow"><div><div class="n">' + esc(flowLabel(e)) + ' · ' + esc((e.from ? A(e.from).name : 'exterior') + ' → ' + (e.to ? A(e.to).name : 'exterior')) + '</div><div class="d">' + PL.fmtDate(e.date) + ' <button class="pill bad" data-c="xdel" data-i="' + i + '">quitar</button></div></div><div class="v" style="text-align:right;font-weight:800">' + fE(e.amount) + '</div></div>').join('') : '') +
     '<button class="btn sm ghost" style="margin-top:10px" id="cextra">' + ic('plus') + ' Otra aportación, retirada o traspaso</button></div>';
   const bal = M.rows.filter(o => !PM.isPriced(o.a) && !PM.isHome(o.a)), pri = M.rows.filter(o => PM.isPriced(o.a)), hom = M.rows.filter(o => PM.isHome(o.a));
@@ -791,11 +816,14 @@ function closeSummary(M) {
 function bindClose() {
   const v = $('#view'); const C = UI.close;
   const refresh = () => { const M = closeModel(); $('#csum').innerHTML = closeSummary(M);
+    M.recs.forEach(x => { if (!x.plan) return; const fs = v.querySelector('[data-fsum="' + x.r.id + '"]'); if (fs) fs.innerHTML = fundSumHTML(x); const rb = v.querySelector('[data-c=fundreset][data-id="' + x.r.id + '"]'); if (rb) rb.classList.toggle('hide', !x.plan.rows.some(q => q.overridden));
+      x.plan.rows.forEach(q => { const k = x.r.id + '|' + q.id; const sp = v.querySelector('[data-fh="' + k + '"]'); if (sp) sp.innerHTML = fundDiffHTML(q); const inp = v.querySelector('[data-c=fund][data-id="' + k + '"]'); if (inp && !q.overridden && document.activeElement !== inp) inp.value = fN(q.real, 2).replace(/\./g, ''); }); });
     M.rows.forEach(o => { if (PM.isPriced(o.a)) { const u = v.querySelector('[data-c=units][data-id="' + o.a.id + '"]'); if (u && C.units[o.a.id] == null && document.activeElement !== u) u.value = fN(o.units, 4).replace(/\./g, ''); const s = v.querySelector('[data-v="' + o.a.id + '"]'); if (s) s.textContent = fE(o.value); }
       else { const b = v.querySelector('[data-c=bal][data-id="' + o.a.id + '"]'); if (b && C.bal[o.a.id] == null && document.activeElement !== b) b.value = fN(o.bal, 2).replace(/\./g, ''); } }); };
   v.querySelector('#cdate').onchange = e => { C.date = e.target.value || todayISO(); UI.keepScroll = true; render(); };
   v.querySelectorAll('input[data-c]').forEach(inp => inp.oninput = () => { const k = inp.dataset.c, id = inp.dataset.id; const n = PL.parseNum(inp.value); const val = isFinite(n) ? n : null; if (k === 'income') C.income = val; else { if (val == null) delete C[k][id]; else C[k][id] = val; } refresh(); });
   v.querySelectorAll('input[data-c=recAmt]').forEach(inp => inp.onchange = () => { UI.keepScroll = true; render(); });
+  v.querySelectorAll('button[data-c=fundreset]').forEach(b => b.onclick = () => { for (const k of Object.keys(C.fund)) if (k.startsWith(b.dataset.id + '|')) delete C.fund[k]; UI.keepScroll = true; render(); });
   v.querySelectorAll('button[data-c=recOn]').forEach(b => b.onclick = () => { const M = closeModel(); const x = M.recs.find(q => q.r.id === b.dataset.id); C.recOn[b.dataset.id] = !x.on; UI.keepScroll = true; render(); });
   v.querySelectorAll('button[data-c=xdel]').forEach(b => b.onclick = () => { C.extra.splice(Number(b.dataset.i), 1); UI.keepScroll = true; render(); });
   v.querySelector('#cextra').onclick = () => {
@@ -822,12 +850,12 @@ function saveClose() {
   }
   if (same) S.snapshots = S.snapshots.filter(s => s !== same);
   S.snapshots.push({ id: PL.uid('s'), date: M.date, kind: 'activos', values, prices, income: M.income, flows_complete: true });
-  save(true); UI.close = null; TAB = 'inicio'; window.scrollTo(0, 0); render(); toast('Cierre del ' + PL.fmtDate(M.date) + ' guardado');
+  save(true); if (SY && S.settings.dinerin_summary !== false) { SY.summary_force = true; persistSync(); } UI.close = null; TAB = 'inicio'; window.scrollTo(0, 0); render(); toast('Cierre del ' + PL.fmtDate(M.date) + ' guardado');
 }
 
 
 // ---------- OBJETIVOS ----------
-function emergency(c) { c = c || valueRows(); const rs = c.rows.filter(r => r.a.bucket === 'emergencia'); if (!rs.length) return null; const v = PL.sum(rs.map(r => r.value)); const sp = S.settings.monthly_spend || 0; return { v, months: sp > 0 ? v / sp : null, min: S.goals.emergency.min_months || 4, names: rs.map(r => r.a.name) }; }
+function emergency(c) { return PA.emergency(S, (c || valueRows()).rows); } // suma TODO el efectivo de las cuentas elegidas (por defecto Trade Republic + BBVA)
 function pension() { const g = S.goals.pension; const a = g.asset_id && A(g.asset_id); if (!a) return null; const y = new Date().getFullYear(); const fl = PL.sum(S.flows.filter(f => f.to === a.id && f.date.startsWith(String(y))).map(f => f.amount)); const done = fl + ((g.prior || {})[y] || 0); return { a, year: y, done, limit: g.limit || 1500, left: Math.max(0, (g.limit || 1500) - done) }; }
 function ruleStatus() {
   return S.rules.map(rule => { const a = A(rule.asset_id); if (!a) return { rule, dd: null }; const pr = PM.priceOf(a, ctx()); const hist = (P && P.history && a.price_id && P.history[a.price_id]) || [];
@@ -861,7 +889,8 @@ function vObjetivos() {
     : '<div class="card"><h3>🏦 Plan de pensiones</h3><button class="btn sm ghost" data-a="goal" data-v="pension">Configurar</button></div>';
   // Colchón
   const em = emergency(c);
-  h += '<div class="card"><div class="between"><h3>🛟 Colchón de emergencia</h3><button class="pill" data-a="goal" data-v="emergency">editar</button></div>' + (em ? '<div class="between"><span class="mid ' + (em.months < em.min ? 'neg' : '') + '">' + fN(em.months, 1) + ' meses</span><span class="sub">' + fE(em.v, 0) + '</span></div><div class="bar ' + (em.months < em.min ? 'warn' : '') + '"><i style="width:' + Math.min(100, em.months / 6 * 100) + '%"></i></div><div class="tiny">Gasto mensual ' + fE(S.settings.monthly_spend, 0) + ' · aviso por debajo de ' + em.min + ' meses · ' + esc(em.names.join(', ')) + '</div>' : '<div class="sub">Marca tus cuentas de emergencia con el bucket «Emergencia».</div>') + '</div>';
+  h += '<div class="card"><div class="between"><h3>🛟 Colchón de emergencia</h3><button class="pill" data-a="goal" data-v="emergency">editar</button></div>' + (em.accounts.length ? '<div class="between"><span class="mid ' + (em.below ? 'neg' : '') + '">' + (em.months != null ? fN(em.months, 1) + ' meses' : '—') + '</span><span class="sub">' + fE(em.v, 0) + '</span></div><div class="bar ' + (em.below ? 'warn' : '') + '"><i style="width:' + Math.min(100, (em.months || 0) / Math.max(6, em.min + 2) * 100) + '%"></i></div><div class="tiny">' + (em.spend > 0 ? 'Gasto mensual ' + fE(em.spend, 0) + ' · aviso por debajo de ' + em.min + ' meses' + (em.below ? ' · te faltan ' + fE(em.missing, 0) : '') : 'Pon tu gasto mensual (editar) para calcular los meses.') + '</div>' +
+    '<div style="margin-top:8px">' + em.accounts.map(a => '<div class="between tiny" style="padding:2px 0"><span>' + esc(a.name) + (a.broker ? ' · ' + esc(a.broker) : '') + '</span><b>' + fE(a.value, 0) + '</b></div>').join('') + '</div>' : '<div class="sub">Elige qué cuentas forman tu colchón (todo el efectivo que pongas en ellas cuenta).</div><button class="btn sm ghost" style="margin-top:8px" data-a="goal" data-v="emergency">Elegir cuentas</button>') + '</div>';
   // Pólvora seca
   h += '<h2>🧨 Pólvora seca</h2>';
   const rs = ruleStatus(); h += rs.length ? rs.map(s => { const r = s.rule; if (s.dd == null) return '<div class="card"><b>' + esc(r.action) + '</b><div class="sub">Sin datos de precio para el activo de referencia.</div><button class="pill" data-a="rule" data-id="' + r.id + '">editar</button></div>';
@@ -881,7 +910,22 @@ function editGoal(k) {
   if (k === 'car') return editCar();
   if (k === 'pension') { const y = new Date().getFullYear(); const o = Object.assign({}, S.goals.pension, { prior_this: (S.goals.pension.prior || {})[y] || 0 });
     editSheet('Plan de pensiones', [{ k: 'asset_id', l: 'Activo', t: 'sel', o: opt }, { k: 'limit', l: 'Límite anual (€)', t: 'num', half: true }, { k: 'prior_this', l: 'Aportado en ' + y + ' fuera de la app', t: 'num', half: true }], o, d => { S.goals.pension.asset_id = d.asset_id; S.goals.pension.limit = d.limit; S.goals.pension.prior = Object.assign({}, S.goals.pension.prior, { [y]: d.prior_this || 0 }); }); }
-  if (k === 'emergency') editSheet('Colchón de emergencia', [{ k: 'spend', l: 'Gasto mensual (€)', t: 'num', half: true }, { k: 'min', l: 'Aviso por debajo de (meses)', t: 'num', dec: 1, half: true }], { spend: S.settings.monthly_spend, min: S.goals.emergency.min_months }, d => { S.settings.monthly_spend = d.spend; S.goals.emergency.min_months = d.min; }, { bottom: '<div class="note">Las cuentas que cuentan como colchón son las que tienen el bucket «Emergencia» (se cambia en cada activo).</div>' });
+  if (k === 'emergency') return editEmergency();
+}
+function editEmergency() {
+  const g = S.goals.emergency; const ids = g.asset_ids || []; const cands = S.assets.filter(a => !a.archived && (a.type === 'cuenta' || ids.includes(a.id)));
+  const body = '<div class="note" style="margin-top:0">Todo el efectivo que pongas en estas cuentas cuenta como colchón. Lo que ya has pasado a la cuenta compartida no aparece en tu patrimonio, así que no cuenta.</div><div class="fl" style="margin-top:12px">Cuentas del colchón</div><div class="card" id="emList">' + (cands.length ? cands.map(a => '<button type="button" class="sw" data-em="' + a.id + '"><div><div style="font-weight:700">' + esc(a.name) + '</div><div class="tiny">' + esc(a.broker || PM.TYPES[a.type]) + ' · ' + fE((PM.valueOf(a, ctx()).value) || 0, 0) + '</div></div><span class="ck ' + (ids.includes(a.id) ? 'on' : '') + '">' + CK + '</span></button>').join('') + '</div>' : '<div class="sub">No hay cuentas. Añade una en Cartera.</div></div>') +
+    '<div class="grid2" style="margin-top:12px"><div class="f"><label class="fl" for="emS">Gasto mensual (€)</label><input class="in num" id="emS" inputmode="decimal" value="' + fN(S.settings.monthly_spend || 0, 2).replace(/\./g, '') + '"></div><div class="f"><label class="fl" for="emM">Aviso por debajo de (meses)</label><input class="in num" id="emM" inputmode="decimal" value="' + fN(g.min_months || 4, 1).replace(/\./g, '') + '"></div></div>' +
+    '<div style="margin-top:20px"><button class="btn primary" id="emSave">Guardar</button></div>';
+  const el = openSheet('Colchón de emergencia', body);
+  el.querySelectorAll('[data-em]').forEach(b => b.onclick = () => b.querySelector('.ck').classList.toggle('on'));
+  el.querySelector('#emSave').onclick = () => {
+    const sel = Array.from(el.querySelectorAll('[data-em]')).filter(b => b.querySelector('.ck').classList.contains('on')).map(b => b.dataset.em);
+    const sp = PL.parseNum(el.querySelector('#emS').value), mn = PL.parseNum(el.querySelector('#emM').value);
+    g.asset_ids = S.assets.filter(a => sel.includes(a.id)).map(a => a.id); for (const a of S.assets) if (g.asset_ids.includes(a.id) && a.bucket === 'otro') a.bucket = 'emergencia';
+    if (isFinite(sp) && sp >= 0) S.settings.monthly_spend = sp; if (isFinite(mn) && mn > 0) g.min_months = mn;
+    save(); closeSheet(); toast('Guardado');
+  };
 }
 function editRule(id) {
   const r = id ? S.rules.find(x => x.id === id) : { id: PL.uid('r'), asset_id: null, drop: 0.2, action: '', confirmed: true, high_override: null };
@@ -889,12 +933,136 @@ function editRule(id) {
 }
 
 // ---------- ANÁLISIS ----------
+function carExtra(c) { const ci = carInfo(c); if (!ci.ids.length || !(ci.g.target > 0)) return null; return { val: ci.val, target: ci.g.target, deadline: ci.g.deadline, n: ci.n, mon: ci.mon, needR: ci.needR, R: ci.R }; }
+function rulesExtra() { return ruleStatus().filter(x => x.dd != null).map(x => ({ id: x.rule.id, action: x.rule.action, hit: !!x.hit, near: !x.hit && x.toGo > -0.05, toGo: x.toGo })); }
+function analysisCollect(c, M) { return PA.collect(S, c, M, todayISO(), { car: carExtra(c), rules: rulesExtra() }); }
+const AN_TABS = [['resumen', 'Resumen'], ['crecimiento', 'Crecimiento'], ['activos', 'Activos'], ['evolucion', 'Evolución'], ['rentabilidad', 'Rentabilidad'], ['proyeccion', 'Proyección']];
 function vAnalisis() {
-  const { c, M } = metricsNow(); const t = UI.anTab;
-  let h = header('Análisis') + '<div class="seg" style="margin-bottom:6px">' + [['evolucion', 'Evolución'], ['rentabilidad', 'Rentabilidad'], ['proyeccion', 'Proyección']].map(([k, l]) => '<button class="' + (t === k ? 'on' : '') + '" data-a="antab" data-v="' + k + '">' + l + '</button>').join('') + '</div>';
-  if (t === 'evolucion') h += anEvol(c, M); else if (t === 'rentabilidad') h += anRent(c, M); else h += anProj(c);
+  const { c, M } = metricsNow(); let t = UI.anTab; if (!AN_TABS.some(x => x[0] === t)) t = UI.anTab = 'resumen';
+  let h = header('Análisis') + dinCard() + '<div class="seg scroll" style="margin-bottom:6px">' + AN_TABS.map(([k, l]) => '<button class="' + (t === k ? 'on' : '') + '" data-a="antab" data-v="' + k + '">' + l + '</button>').join('') + '</div>';
+  if (t === 'resumen') h += anResumen(c, M, analysisCollect(c, M)); else if (t === 'crecimiento') h += anCrec(c, M, analysisCollect(c, M)); else if (t === 'activos') h += anActivos(c, M, analysisCollect(c, M));
+  else if (t === 'evolucion') h += anEvol(c, M); else if (t === 'rentabilidad') h += anRent(c, M); else h += anProj(c);
   return h;
 }
+function anResumen(c, M, K) {
+  let h = '<h2>Resumen del mes</h2><div class="card">' + (K.narrative.length ? K.narrative.map(t => '<p style="margin:0 0 8px;line-height:1.45">' + esc(t) + '</p>').join('') : '<div class="sub">Haz tu primer cierre para ver el resumen.</div>') + '</div>';
+  h += '<h2>Alertas y avisos</h2>' + (K.alerts.length ? K.alerts.map(a => '<div class="alert ' + (a.level === 'info' ? 'info' : a.level) + '"><span class="e">' + a.icon + '</span><span>' + esc(a.text) + '</span></div>').join('') : '<div class="alert ok"><span class="e">✅</span><span>Todo en orden.</span></div>');
+  if (K.funds && K.funds.length) h += '<h2>Fondos frente a su objetivo</h2><div class="card"><table class="tbl"><tr><th>Fondo</th><th>Actual</th><th>Obj.</th><th>Desvío</th></tr>' + K.funds.map(f => { const d = f.drift; const over = Math.abs(d) > K.driftThr; return '<tr><td>' + esc(f.name) + '</td><td>' + fP(f.curPct, 1) + '</td><td>' + fP(f.targetPct, 0) + '</td><td class="' + (over ? (d > 0 ? 'pos' : 'neg') : '') + '">' + (d > 0 ? '+' : '') + fN(d * 100, 1) + ' pp</td></tr>'; }).join('') + '</table><div class="tiny" style="margin-top:6px">Aviso si el desvío supera ' + fN(K.driftThr * 100, 0) + ' pp (se cambia en Ajustes → Umbrales de alertas).</div></div>';
+  return h;
+}
+function splitChart(o) { // barras apiladas {labels, layers:[{name,color,vals}], h}
+  const h = o.h || 190, n = o.labels.length; if (!n) return '<div class="empty">Sin datos</div>';
+  const tops = [], bots = []; for (let i = 0; i < n; i++) { let up = 0, dn = 0; o.layers.forEach(l => { const v = l.vals[i] || 0; if (v >= 0) up += v; else dn += v; }); tops.push(up); bots.push(dn); }
+  const [lo, hi] = niceRange(Math.min(0, ...bots), Math.max(0, ...tops), true); const L = 40; const ax = axes(h, lo, hi, [], fShort, L); let g = ax.g; const bw = (W - L - 8) / n;
+  for (let i = 0; i < n; i++) { let up = 0, dn = 0; o.layers.forEach(l => { const v = l.vals[i] || 0; let y1, y0; if (v >= 0) { y1 = ax.sy(up + v); y0 = ax.sy(up); up += v; } else { y1 = ax.sy(dn); y0 = ax.sy(dn + v); dn += v; } if (Math.abs(v) > 0.004) g += '<rect x="' + (L + 4 + i * bw + 1.5) + '" y="' + y1 + '" width="' + Math.max(1, bw - 3) + '" height="' + Math.max(.5, y0 - y1) + '" rx="1.5" fill="' + l.color + '" opacity=".88"/>'; }); }
+  const idx = n <= 6 ? o.labels.map((_, i) => i) : [0, Math.floor(n / 2), n - 1]; idx.forEach(i => g += '<text x="' + (L + 4 + (i + .5) * bw) + '" y="' + (h - 5) + '" text-anchor="middle">' + esc(o.labels[i] || '') + '</text>');
+  return '<svg class="chart" viewBox="0 0 ' + W + ' ' + h + '">' + g + '</svg>' + legend(o.layers.filter(l => l.vals.some(v => Math.abs(v || 0) > 0.004)).map(l => ({ name: l.name, color: l.color })));
+}
+const ml = v => v.now ? 'hoy' : monLabel(v.to);
+const GC = { contrib: '#5cc8ff', ret: '#5ef2b5', other: '#8d96ab', home: '#b18cff' };
+function anCrec(c, M, K) {
+  const per = UI.anPeriod || 'month', G = K.growth, P = G.periods[per];
+  let h = '<div class="seg" style="margin:4px 0 10px">' + [['month', 'Este mes'], ['ytd', 'Año'], ['y12', '12 m'], ['all', 'Inicio']].map(([k, l]) => '<button class="' + (per === k ? 'on' : '') + '" data-a="anper" data-v="' + k + '">' + l + '</button>').join('') + '</div>';
+  if (!P || !G.monthly.length) return h + '<div class="empty">Todavía no hay cierres suficientes. Con cada cierre verás aquí cuánto crece tu patrimonio por lo que aportas y cuánto por rentabilidad.</div>';
+  const known = P.known && (P.contrib + P.ret) !== 0;
+  h += '<div class="card hero"><div class="sub">' + esc(P.label) + ' · del ' + PL.fmtDate(P.from) + ' al ' + PL.fmtDate(P.to) + '</div><div class="big ' + sgn(P.delta) + '">' + fEs(P.delta) + '</div><div class="tiny">de ' + fE(P.start, 0) + ' a ' + fE(P.end, 0) + '</div>' +
+    (P.known && P.delta !== 0 ? '<div class="bar" style="margin-top:10px"><i style="width:' + Math.max(0, Math.min(100, P.contrib / (Math.abs(P.contrib) + Math.abs(P.ret)) * 100)) + '%;background:' + GC.contrib + '"></i></div><div class="tiny" style="margin-top:6px">' + (P.contrib >= 0 && P.ret >= 0 ? 'El ' + fN(P.shareContrib * 100, 0) + ' % del crecimiento viene de tus aportaciones y el ' + fN(100 - P.shareContrib * 100, 0) + ' % de la rentabilidad.' : P.ret < 0 ? 'Las inversiones han restado ' + fE(-P.ret, 0) + ' en este periodo; tus aportaciones ' + (P.contrib > 0 ? 'lo han compensado en parte.' : 'no lo han compensado.') : 'La rentabilidad ha sumado ' + fE(P.ret, 0) + ' con retiradas por ' + fE(-P.contrib, 0) + '.') + '</div>' : '') + '</div>';
+  h += '<div class="kpis"><div class="kpi"><span>Aportaciones</span><b style="color:' + GC.contrib + '">' + fEs(P.contrib) + '</b></div><div class="kpi"><span>Rentabilidad</span><b class="' + sgn(P.ret) + '">' + fEs(P.ret) + '</b></div><div class="kpi"><span>Otros (cuentas, sin desglose)</span><b>' + fEs(P.other) + '</b></div>' + (G.includeHome && Math.abs(P.home) > 0.5 ? '<div class="kpi"><span>Vivienda e hipoteca</span><b>' + fEs(P.home) + '</b></div>' : '') + '</div>';
+  if (P.unknown > 0.5) h += '<div class="note">' + fE(P.unknown, 0) + ' de este periodo vienen de cierres antiguos sin aportaciones registradas, así que no se pueden repartir entre aportación y rentabilidad (aparecen en «Otros»).</div>';
+  const mon = G.monthly.slice(-24);
+  h += '<h2>Por mes</h2><div class="card">' + splitChart({ labels: mon.map(ml), layers: [{ name: 'Aportaciones', color: GC.contrib, vals: mon.map(v => v.contrib) }, { name: 'Rentabilidad', color: GC.ret, vals: mon.map(v => v.ret) }, { name: 'Otros / sin desglose', color: GC.other, vals: mon.map(v => v.other) }] }) + '<div class="tiny">Sin la vivienda, que se muestra aparte arriba.</div></div>';
+  const sel = G.monthly.filter(v => v.from >= P.from);
+  if (sel.length >= 2) { let ac = 0, ar = 0; const cc = [], cr = [], ct = []; sel.forEach(v => { ac += v.contrib; ar += v.ret; cc.push(ac); cr.push(ar); ct.push(ac + ar); });
+    h += '<h2>Acumulado en el periodo</h2><div class="card">' + lineChart({ xs: sel.map(ml), zero: true, h: 180, series: [{ name: 'Aportaciones', color: GC.contrib, vals: cc }, { name: 'Rentabilidad', color: GC.ret, vals: cr }, { name: 'Total', color: '#fff', vals: ct, dash: true }] }) + legend([{ name: 'Aportaciones', color: GC.contrib }, { name: 'Rentabilidad', color: GC.ret }, { name: 'Total', color: '#fff' }]) + '</div>'; }
+  h += '<h2>Detalle mensual</h2><div class="card"><table class="tbl"><tr><th>Mes</th><th>Aport.</th><th>Rend.</th><th>Total</th></tr>' + mon.slice(-12).reverse().map(v => '<tr><td>' + esc(v.now ? 'hasta hoy' : monLabel(v.to)) + '</td><td>' + fE(v.contrib, 0) + '</td><td class="' + sgn(v.ret) + '">' + fEs(v.ret) + '</td><td class="' + sgn(v.delta) + '">' + fEs(v.delta) + '</td></tr>').join('') + '</table></div>';
+  return h;
+}
+function anActivos(c, M, K) {
+  const so = UI.anSort || 'ret'; const L = K.assets.slice();
+  const key = { ret: x => x.ret == null ? -Infinity : x.ret, gain: x => x.gain == null ? -Infinity : x.gain, value: x => x.value, name: x => x.name };
+  L.sort(so === 'name' ? (a, b) => String(a.name).localeCompare(String(b.name), 'es') : (a, b) => key[so](b) - key[so](a));
+  const tc = PL.sum(L.map(x => x.contributed || 0)), tv = PL.sum(L.map(x => x.value || 0)), tg = PL.sum(L.map(x => x.gain || 0));
+  let h = '<div class="card hero"><div class="sub">Cartera analizada</div><div class="big ' + sgn(tg) + '">' + fEs(tg) + '</div><div class="tiny">Aportado ' + fE(tc, 0) + ' · valor ' + fE(tv, 0) + (tc > 0 ? ' · ' + fP(tg / tc, 1, true) + ' sobre lo aportado' : '') + '</div></div>';
+  h += '<div class="chips" style="margin:6px 0 4px">' + [['ret', 'Rentabilidad'], ['gain', 'Ganancia €'], ['value', 'Valor'], ['name', 'Nombre']].map(([k, l]) => '<button class="chip ' + (so === k ? 'on' : '') + '" data-a="ansort" data-v="' + k + '">' + l + '</button>').join('') + '</div>';
+  if (!L.length) return h + '<div class="empty">No hay activos con rentabilidad que analizar.</div>';
+  h += '<div class="card list">' + L.map(x => { const r = x.ret, col = r == null ? '#8d96ab' : r >= 0 ? 'rgba(94,242,181,' + (0.4 + Math.min(0.6, r * 2)).toFixed(2) + ')' : 'rgba(255,95,112,' + (0.45 + Math.min(0.55, -r * 2)).toFixed(2) + ')';
+    return '<button class="it arow" data-a="asset" data-id="' + x.id + '" style="border-left:3px solid ' + col + '"><div style="min-width:0"><div class="n">' + esc(x.name) + '</div><div class="d">Aportado ' + fE(x.contributed, 0) + ' → valor ' + fE(x.value, 0) + '</div><div class="d">' + (x.days >= 30 ? 'desde ' + PL.fmtDate(x.since) + ' · ' : '') + esc(x.basis || '') + '</div></div><div class="v"><b class="' + sgn(x.gain) + '">' + (x.gain == null ? '—' : fEs(x.gain)) + '</b><small class="' + sgn(r) + '">' + (r == null ? '—' : fP(r, 1, true) + '<i>' + (x.retKind === 'xirr' ? 'TIR' : 'simple') + '</i>') + '</small></div></button>'; }).join('') + '</div>';
+  h += '<div class="note">TIR = rentabilidad anualizada ponderada por el dinero (con tus aportaciones y fechas reales); solo si hay al menos 3 meses de historia, si no se muestra la rentabilidad simple. En acciones y ETC se respetan tus lotes FIFO (comprados y vendidos).</div>';
+  return h;
+}
+
+// ---------- Dinerín: comentarios semanales y resumen ----------
+const LSC = 'patrimonio.comments';
+const COM = { list: [], seen: null, fetchedAt: 0, err: null, sumBusy: false };
+async function loadComments() { try { const d = await PL.decryptJSON(crypto, KEY, JSON.parse(localStorage.getItem(LSC))); COM.list = (d.list || []).map(PA.parseComment).filter(Boolean); COM.seen = d.seen || null; } catch (e) { COM.list = []; COM.seen = null; } }
+function saveComments() { if (!KEY) return; const k = KEY, sl = SALT, d = { v: 1, list: COM.list, seen: COM.seen }; PL.encryptJSON(crypto, k, sl, d).then(b => localStorage.setItem(LSC, JSON.stringify(b))).catch(() => { }); }
+const comNew = () => !!COM.list[0] && (!COM.seen || Date.parse(COM.list[0].created_at) > Date.parse(COM.seen));
+function dinCard() {
+  const c = COM.list[0];
+  if (!c) return '<div class="card dcard"><div class="between"><h3>💬 Comentario de Dinerín</h3></div><div class="ds" style="-webkit-line-clamp:3">Todavía no hay comentarios. Dinerín escribe uno cada semana a partir del resumen que envía la app.' + (syncCfg() ? '' : ' Activa la sincronización en Ajustes para recibirlos.') + '</div></div>';
+  const plain = c.body_markdown.replace(/[#*_`>\[\]()]/g, '').replace(/\s+/g, ' ').trim().slice(0, 170);
+  return '<div class="card dcard"><button data-a="dcom" style="display:block;width:100%;text-align:left;color:inherit"><div class="between"><h3>💬 Comentario de Dinerín</h3>' + (comNew() ? '<span class="pill" style="background:var(--ac);color:#06121f">nuevo</span>' : '') + '</div><div class="tiny">' + PL.fmtDate(c.created_at.slice(0, 10)) + (c.week ? ' · ' + esc(c.week) : '') + '</div><div class="dt">' + esc(c.title) + '</div><div class="ds">' + esc(plain) + '</div></button><button class="linkb" data-a="dprev">Ver anteriores' + (COM.list.length > 1 ? ' (' + (COM.list.length - 1) + ')' : '') + '</button></div>';
+}
+function commentHTML(c) {
+  return '<div class="tiny">' + esc(c.author) + ' · ' + PL.fmtDate(c.created_at.slice(0, 10)) + (c.week ? ' · ' + esc(c.week) : '') + '</div><h2 style="margin:6px 0 4px">' + esc(c.title) + '</h2><div class="md">' + PA.mdToHtml(c.body_markdown) + '</div>' +
+    (c.highlights.length ? '<h3 style="margin:16px 0 6px">Puntos clave</h3><ul class="md" style="margin:0">' + c.highlights.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') + (c.actions.length ? '<h3 style="margin:16px 0 6px">Acciones sugeridas</h3><ul class="md" style="margin:0">' + c.actions.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '');
+}
+function openComment(c) { if (!c) return; if (COM.list[0] && c.created_at === COM.list[0].created_at) { COM.seen = c.created_at; saveComments(); } openSheet('Comentario de Dinerín', '<div class="card">' + commentHTML(c) + '</div>', { safe: true }); }
+function openComments() {
+  const el = openSheet('Comentarios de Dinerín', '<div id="comL"></div><div id="comM"></div>', { safe: true });
+  const draw = () => { el.querySelector('#comL').innerHTML = COM.list.length ? '<div class="card list">' + COM.list.map((c, i) => '<button class="it" data-ci="' + i + '"><div><div class="n">' + esc(c.title) + '</div><div class="d">' + PL.fmtDate(c.created_at.slice(0, 10)) + (c.week ? ' · ' + esc(c.week) : '') + '</div></div><div class="v sub">›</div></button>').join('') + '</div>' : '<div class="empty">Todavía no hay comentarios.</div>';
+    el.querySelectorAll('[data-ci]').forEach(b => b.onclick = () => openComment(COM.list[Number(b.dataset.ci)]));
+    el.querySelector('#comM').innerHTML = syncCfg() ? '<button class="btn ghost" id="comF" style="margin-top:12px">Buscar anteriores en GitHub</button>' : ''; const f = el.querySelector('#comF'); if (f) f.onclick = async () => { f.disabled = true; f.textContent = 'Buscando…'; try { const n = await fetchPrevComments(); toast(n ? n + ' comentario(s) recuperados' : 'No hay más comentarios'); } catch (e) { toast('No se pudo: ' + PS.explain(e)); } draw(); }; };
+  draw();
+}
+const newRemote = () => PS.createRemote({ token: SY.token, fetch: (u, i) => fetch(u, i) });
+async function pullComment(remote, force) {
+  if (!force && Date.now() - COM.fetchedAt < 30000) return; COM.fetchedAt = Date.now();
+  const r = await remote.get(PA.COMMENT_LATEST); if (!r.exists) return;
+  let j = null; try { j = JSON.parse(r.text); } catch (e) { }
+  const c = PA.parseComment(j); if (!c) { COM.err = 'formato'; return; } COM.err = null;
+  const before = COM.list[0] ? COM.list[0].created_at + '|' + COM.list.length : '';
+  COM.list = PA.mergeComments(COM.list, c, 12); saveComments();
+  if ((COM.list[0] ? COM.list[0].created_at + '|' + COM.list.length : '') !== before) { if (comNew()) toast('💬 Nuevo comentario de Dinerín'); if (TAB === 'analisis' && !uiBusy()) { UI.keepScroll = true; render(); } }
+}
+async function fetchPrevComments() {
+  const remote = newRemote(); const items = await remote.list('comments'); let n = 0;
+  const names = items.filter(x => /^\d{4}-W\d{2}\.json$/.test(x.name)).map(x => x.name).sort().reverse().slice(0, 12);
+  for (const nm of names) { if (COM.list.some(c => c.week === nm.replace('.json', ''))) continue; const r = await remote.get('comments/' + nm); let c = null; try { c = PA.parseComment(JSON.parse(r.text)); } catch (e) { } if (c) { COM.list = PA.mergeComments(COM.list, c, 12); n++; } }
+  saveComments(); return n;
+}
+async function sendSummary(remote, trigger, force) {
+  if (UI.pricesP) await Promise.race([UI.pricesP, new Promise(r => setTimeout(r, 8000))]);
+  const c = valueRows(), M = PM.metrics(S, c, todayISO()), K = analysisCollect(c, M);
+  const sum = PA.buildSummary(S, c, M, todayISO(), new Date().toISOString(), K, { version: APP_VERSION, trigger, car: carExtra(c), pension: pension() });
+  return PS.publishSummary(remote, sum, force);
+}
+async function afterSync() {
+  if (!S || !syncCfg() || SYNC.conflict || COM.sumBusy) return; COM.sumBusy = true;
+  try {
+    const remote = newRemote(); try { await pullComment(remote); } catch (e) { }
+    if (S.settings.dinerin_summary !== false && S.assets.length && S.snapshots.length) {
+      const wk = PA.isoWeek(todayISO()).key;
+      if (SY.summary_force || SY.summary_week !== wk) {
+        try { await sendSummary(remote, SY.summary_force ? 'cierre' : 'semanal', !!SY.summary_force); SY.summary_week = wk; SY.summary_force = false; SY.summary_at = new Date().toISOString(); SY.summary_err = null; }
+        catch (e) { SY.summary_err = PS.explain(e); } await persistSync();
+      }
+    }
+  } finally { COM.sumBusy = false; refreshSyncUI(); }
+}
+async function sendSummaryNow() {
+  if (!syncCfg()) { toast('Activa antes la sincronización y pega tu token'); return; }
+  if (COM.sumBusy) { toast('Ya se está enviando'); return; } COM.sumBusy = true; toast('Enviando resumen…');
+  try { const r = await sendSummary(newRemote(), 'manual', true); SY.summary_week = r.week; SY.summary_force = false; SY.summary_at = new Date().toISOString(); SY.summary_err = null; await persistSync(); toast('Resumen enviado (' + r.week + ')'); }
+  catch (e) { SY.summary_err = PS.explain(e); await persistSync(); toast('No se pudo enviar: ' + PS.explain(e)); }
+  COM.sumBusy = false; const top = sheets[sheets.length - 1]; if (top && top._refresh) top._refresh();
+}
+function dinerinSec() {
+  const on = S.settings.dinerin_summary !== false; const last = SY && SY.summary_at ? 'Último envío: ' + fmtDT(SY.summary_at) + (SY.summary_week ? ' (' + SY.summary_week + ')' : '') : 'Aún no se ha enviado';
+  return '<h2>Dinerín</h2><div class="card list"><button class="it" data-s="dsum"><div><div class="n">Enviar resumen semanal a Dinerín</div><div class="d">' + (on ? 'Activado' : 'Desactivado') + ' · una vez por semana y tras cada cierre. Se guarda sin cifrar en tu repositorio privado patrimonio-data; el resto de tus datos sigue cifrado.</div></div><span class="tg ' + (on ? 'on' : '') + '"></span></button><button class="it" data-s="dnow"><div><div class="n">Enviar resumen ahora</div><div class="d">' + esc(SY && SY.summary_err ? 'Error: ' + SY.summary_err : last) + (syncCfg() ? '' : ' · necesita la sincronización activada') + '</div></div><div class="v sub">›</div></button><button class="it" data-s="dcoms"><div><div class="n">Comentarios de Dinerín</div><div class="d">' + (COM.list.length ? COM.list.length + ' guardados · último ' + PL.fmtDate(COM.list[0].created_at.slice(0, 10)) : 'Todavía ninguno') + '</div></div><div class="v sub">›</div></button></div>';
+}
+function editThr() { editSheet('Umbrales de alertas', [{ k: 'drift_thr', l: 'Desvío máximo de un fondo frente a su objetivo', t: 'pct', dec: 1, half: true }, { k: 'big_move_thr', l: 'Movimiento grande de un activo', t: 'pct', dec: 0, half: true }], S.settings, d => { if (d.drift_thr > 0) S.settings.drift_thr = d.drift_thr; if (d.big_move_thr > 0) S.settings.big_move_thr = d.big_move_thr; }, { bottom: '<div class="note">Se usan en el resumen del mes y en el resumen para Dinerín.</div>' }); }
+
 const need = (n, have, what) => '<div class="empty">' + what + ' necesita al menos ' + n + ' meses con aportaciones registradas (ahora: ' + have + '). Se irá llenando con cada cierre.</div>';
 function anEvol(c, M) {
   const pts = M.pts; const inc = S.settings.include_home; const xs = pts.map(p => monLabel(p.date)).concat(['hoy']);
@@ -989,14 +1157,14 @@ function openAjustes() {
   const pupd = P && P.updated ? new Date(P.updated).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : 'sin datos';
   const el = openSheet('Ajustes', sec('Datos', [['code', 'Importar con código', 'Escribe el código de 12 caracteres'], ['export', 'Exportar copia de seguridad', 'Archivo .json sin cifrar: guárdalo en un sitio seguro'], ['import', 'Importar archivo', 'Elegir un archivo .json · combinar o sustituir'], ['paste', 'Pegar datos', 'Pega el texto JSON copiado · combinar o sustituir'], ['snaps', 'Historial de cierres', S.snapshots.length + ' cierres'], ['flows', 'Movimientos', S.flows.length + ' registrados']]) +
     sec('Mi dinero', [['home', 'Vivienda e hipoteca', home.map(a => a.name + ' ' + fE(a.balance, 0)).join(' · ') || 'sin configurar'], ['money', 'Ingresos y gastos', 'Nómina ' + fE(S.settings.monthly_income, 0) + ' · gasto ' + fE(S.settings.monthly_spend, 0) + '/mes'], ['rec', 'Aportaciones fijas', S.recurring.filter(r => r.active !== false).map(r => r.name).join(', ') || 'ninguna'], ['targets', 'Asignación objetivo de fondos', ''], ['baseline', 'Aportado antes de la app', S.settings.contrib_before != null ? fE(S.settings.contrib_before, 0) : 'se usa el valor inicial']]) +
-    sec('Análisis', [['assump', 'Hipótesis de proyección y tipo sin riesgo', 'RV ' + fP(S.settings.assumptions.eq.R, 1) + ' · rf ' + fP(S.settings.rf, 1)], ['prices', 'Precios automáticos', 'Actualizados ' + pupd]]) +
-    sec('Pantalla', [['fs', 'Pantalla completa en el navegador', fsSupported() ? (S.settings.browser_fullscreen !== false ? 'Activada: al primer toque' : 'Desactivada') + (isInstalled() ? ' · instalada en la pantalla de inicio' : '') : (isIOS() ? 'No disponible aquí. En iPhone: añádela a la pantalla de inicio' : 'No disponible en este navegador')]]) +
+    sec('Análisis', [['thr', 'Umbrales de alertas', 'Desvío de fondos ' + fP(S.settings.drift_thr, 1) + ' · movimiento grande ' + fP(S.settings.big_move_thr, 0)], ['assump', 'Hipótesis de proyección y tipo sin riesgo', 'RV ' + fP(S.settings.assumptions.eq.R, 1) + ' · rf ' + fP(S.settings.rf, 1)], ['prices', 'Precios automáticos', 'Actualizados ' + pupd]]) +
+    dinerinSec() + sec('Pantalla', [['fs', 'Pantalla completa en el navegador', fsSupported() ? (S.settings.browser_fullscreen !== false ? 'Activada: al primer toque' : 'Desactivada') + (isInstalled() ? ' · instalada en la pantalla de inicio' : '') : (isIOS() ? 'No disponible aquí. En iPhone: añádela a la pantalla de inicio' : 'No disponible en este navegador')]]) +
     sec('Sincronización', [['sync', 'Sincronización entre equipos', syncCfg() ? PILLS[syncStatus()][1] + (SY.last_sync ? ' · ' + fmtDT(SY.last_sync) : '') : 'Desactivada · mismos datos en el móvil y en el PC']]) +
     sec('Seguridad', [['pin', 'Cambiar PIN', ''], ['autolock', 'Bloqueo automático', 'Tras ' + S.settings.autolock_min + ' min en segundo plano'], ['lock', 'Bloquear ahora', '']]) +
     '<h2>Zona peligrosa</h2><button class="btn danger" data-s="wipe">Borrar todos los datos de este móvil</button><div class="note">Patrimonio · tus datos solo viven en este móvil, cifrados con tu PIN (AES-GCM, clave derivada con PBKDF2). El código está en GitHub, tus cifras no.</div><div class="tiny" style="text-align:center;margin-top:10px">Patrimonio ' + APP_VERSION + '</div>', { safe: true });
   el._refresh = () => { el.remove(); sheets.splice(sheets.indexOf(el), 1); openAjustes(); };
   el.querySelectorAll('[data-s]').forEach(b => b.onclick = () => ({ export: exportData, code: openCode, import: importData, paste: openPaste, snaps: openSnaps, flows: openFlows, home: editHome, money: editMoney, rec: openRecurring, targets: editTargets, baseline: editBaseline, assump: editAssump, prices: openPrices,
-    fs: () => editFullscreen(), sync: () => openSync(),
+    fs: () => editFullscreen(), sync: () => openSync(), thr: editThr, dnow: sendSummaryNow, dcoms: openComments, dsum: () => { S.settings.dinerin_summary = S.settings.dinerin_summary === false; save(); el._refresh(); },
     pin: () => { showLock('chg0'); }, autolock: () => editSheet('Bloqueo automático', [{ k: 'autolock_min', l: 'Minutos en segundo plano', t: 'num', dec: 0 }], S.settings, d => { S.settings.autolock_min = Math.max(0, d.autolock_min || 0); }),
     lock: () => lock(), wipe: () => { if (confirm('Se borrarán todos tus datos de este equipo (los de GitHub no se tocan). ¿Has exportado una copia?') && confirm('¿Seguro? No se puede deshacer.')) { wipeLocal(); closeAllSheets(); $('#view').innerHTML = ''; $('#tabs').classList.add('hide'); showLock('new1'); } } })[b.dataset.s]());
 }
@@ -1111,7 +1279,7 @@ function openPaste() {
 }
 
 // ---------- Importar con código ----------
-const APP_VERSION = 'v1.4';
+const APP_VERSION = 'v1.5';
 const CODE_GIST = '23ba1f5b792eca7086bf700cd048b22a'; // gist secreto con la copia cifrada (sin datos en claro)
 const normCode = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 async function fetchCodeBox() {
@@ -1200,7 +1368,7 @@ const LSS = 'patrimonio.sync', LSB = 'patrimonio.backup';
 let SY = null, PREVREC = null, SESSION_PIN = '', KEYCACHE = {}, pushT = null, pollT = null, spChain = Promise.resolve(), carryTok = '';
 const SYNC = { busy: false, again: false, defer: false, seq: 0, error: null, conflict: null, conflictSig: '', choices: {}, lastTry: 0, offline: false, retryT: null, show: false, sEl: null, cEl: null };
 const randHex = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => b.toString(16).padStart(2, '0')).join('');
-const defSY = () => ({ v: 1, enabled: false, token: '', device: randHex(4), last_sync: null, base: null, base_sha: null, dirty: false, old_pin: null });
+const defSY = () => ({ v: 1, enabled: false, token: '', device: randHex(4), last_sync: null, base: null, base_sha: null, dirty: false, old_pin: null, summary_week: null, summary_force: false, summary_at: null, summary_err: null });
 function persistSync() {
   if (!SY || !KEY) return spChain; const k = KEY, sl = SALT, d = PS.clone(SY);
   spChain = spChain.then(async () => localStorage.setItem(LSS, JSON.stringify(await PL.encryptJSON(crypto, k, sl, d)))).catch(() => { }); return spChain;
@@ -1208,8 +1376,8 @@ function persistSync() {
 async function loadSync() { try { SY = Object.assign(defSY(), await PL.decryptJSON(crypto, KEY, JSON.parse(localStorage.getItem(LSS)))); } catch (e) { SY = defSY(); } }
 async function writeBak(st, why) { if (!KEY) return; localStorage.setItem(LSB, JSON.stringify(await PL.encryptJSON(crypto, KEY, SALT, { at: new Date().toISOString(), why: why || '', state: st }))); }
 async function readBak() { try { return await PL.decryptJSON(crypto, KEY, JSON.parse(localStorage.getItem(LSB))); } catch (e) { return null; } }
-function resetSyncMem() { clearTimeout(pushT); clearTimeout(SYNC.retryT); clearInterval(pollT); pollT = null; SY = null; PREVREC = null; SESSION_PIN = ''; KEYCACHE = {}; Object.assign(SYNC, { busy: false, again: false, defer: false, error: null, conflict: null, conflictSig: '', choices: {}, offline: false, sEl: null, cEl: null }); }
-function wipeLocal() { localStorage.removeItem(LS); localStorage.removeItem(LSS); localStorage.removeItem(LSB); resetSyncMem(); S = null; KEY = null; }
+function resetSyncMem() { COM.list = []; COM.seen = null; COM.fetchedAt = 0; clearTimeout(pushT); clearTimeout(SYNC.retryT); clearInterval(pollT); pollT = null; SY = null; PREVREC = null; SESSION_PIN = ''; KEYCACHE = {}; Object.assign(SYNC, { busy: false, again: false, defer: false, error: null, conflict: null, conflictSig: '', choices: {}, offline: false, sEl: null, cEl: null }); }
+function wipeLocal() { localStorage.removeItem(LSC); localStorage.removeItem(LS); localStorage.removeItem(LSS); localStorage.removeItem(LSB); resetSyncMem(); S = null; KEY = null; }
 const syncCfg = () => !!(SY && SY.enabled && SY.token);
 const uiBusy = () => sheets.some(s => !s.dataset.safe);
 function stampNow() { const r = PS.stamp(PREVREC, S, new Date().toISOString()); PREVREC = r.recs; return r.changed; }
@@ -1228,7 +1396,7 @@ function scheduleRetry(ms) { clearTimeout(SYNC.retryT); SYNC.retryT = setTimeout
 async function applyRemote(st) {
   if (!PS.isEmptyState(S)) await writeBak(S, 'antes de recibir cambios de otro equipo');
   const n = fix(PS.clone(st)); for (const k of PS.DEVICE_SETTINGS) if (S.settings[k] !== undefined) n.settings[k] = S.settings[k];
-  PS.migrate(n); S = n; PREVREC = PS.toRecords(S); MCcache = null; await persist(); UI.keepScroll = true; render();
+  const pre = PS.toRecords(PS.migrate(PS.clone(st))); PS.migrate(n); S = n; PREVREC = pre; // las migraciones de la versión quedan marcadas como cambios y viajan con la sincronización MCcache = null; await persist(); UI.keepScroll = true; render();
 }
 async function syncNow(reason, o) {
   o = o || {};
@@ -1267,6 +1435,7 @@ async function syncNow(reason, o) {
   }
   SYNC.busy = false; refreshSyncUI();
   if (SYNC.again) { SYNC.again = false; setTimeout(() => syncNow('de nuevo'), 150); }
+  else if (out && out.ok && out.status !== 'conflicto') afterSync().catch(() => { }); // comentario de Dinerín + resumen semanal
   return out;
 }
 function syncStart() {
@@ -1381,7 +1550,7 @@ function openJoin() {
 }
 
 // ---------- Arranque ----------
-window.__pat = { save, get S() { return S; }, get SY() { return SY; }, SYNC, syncNow, applyImport, parseImportText, PM, PL, valueRows, render, lock };
+window.__pat = { COM, PA, afterSync, analysisCollect, sendSummary, save, get S() { return S; }, get SY() { return SY; }, SYNC, syncNow, applyImport, parseImportText, PM, PL, valueRows, render, lock };
 setupUpdates();
 showLock(localStorage.getItem(LS) ? 'unlock' : 'new1');
 

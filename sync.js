@@ -171,7 +171,7 @@
   // ---------- Cliente de la API de contenidos de GitHub ----------
   function createRemote(o) {
     const owner = o.owner || 'CarlosAnguita', repo = o.repo || 'patrimonio-data', path = o.path || 'data/patrimonio.enc.json', f = o.fetch || ((u, i) => fetch(u, i));
-    const api = (o.apiBase || 'https://api.github.com') + '/repos/' + owner + '/' + repo, url = api + '/contents/' + path;
+    const api = (o.apiBase || 'https://api.github.com') + '/repos/' + owner + '/' + repo, urlFor = pth => api + '/contents/' + (pth || path);
     const hdr = accept => ({ Authorization: 'Bearer ' + o.token, Accept: accept || 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' });
     async function req(method, u, accept, body) {
       try { return await f(u, { method, cache: 'no-store', headers: Object.assign(hdr(accept), body ? { 'Content-Type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined }); }
@@ -187,8 +187,8 @@
     }
     const dec = b64 => new TextDecoder().decode(Uint8Array.from(atob(String(b64).replace(/\s/g, '')), c => c.charCodeAt(0)));
     return {
-      async get() {
-        const res = await req('GET', url);
+      async get(pth) {
+        const url = urlFor(pth); const res = await req('GET', url);
         if (res.status === 404) { const r2 = await req('GET', api); if (r2.ok) return { exists: false }; throw r2.status === 401 ? new SyncError('token') : new SyncError('acceso'); }
         if (!res.ok) throw httpErr(res);
         const j = await res.json(); if (Array.isArray(j) || j.type !== 'file') throw new SyncError('formato');
@@ -197,15 +197,40 @@
         else { const r3 = await req('GET', url, 'application/vnd.github.raw+json'); if (!r3.ok) throw httpErr(r3); text = await r3.text(); } // más de 1 MB: la API no incluye el contenido
         return { exists: true, sha: j.sha, text };
       },
-      async put(text, sha, message) {
+      async put(text, sha, message, pth) {
+        const url = urlFor(pth);
         const body = { message: message || 'sync', content: PL.b64.enc(new TextEncoder().encode(text)) }; if (sha) body.sha = sha;
         const res = await req('PUT', url, null, body);
         if (res.status === 409 || res.status === 422) throw new SyncError('sha');
         if (!res.ok) throw httpErr(res);
         const j = await res.json(); return { sha: j.content && j.content.sha };
       },
-      async del(sha, message) { const res = await req('DELETE', url, null, { message: message || 'borrar prueba', sha }); if (!res.ok) throw httpErr(res); return true; }
+      async list(dir) { // lista una carpeta del repo: [{name, path, sha, type}] ([] si no existe)
+        const res = await req('GET', urlFor(dir));
+        if (res.status === 404) { const r2 = await req('GET', api); if (r2.ok) return []; throw r2.status === 401 ? new SyncError('token') : new SyncError('acceso'); }
+        if (!res.ok) throw httpErr(res); const j = await res.json(); return Array.isArray(j) ? j.map(x => ({ name: x.name, path: x.path, sha: x.sha, type: x.type })) : [];
+      },
+      async del(sha, message, pth) { const url = urlFor(pth); const res = await req('DELETE', url, null, { message: message || 'borrar prueba', sha }); if (!res.ok) throw httpErr(res); return true; }
     };
+  }
+
+  // ---------- Archivos en claro (resumen para Dinerín / comentarios) ----------
+  // Escribe un archivo de texto (crea o actualiza). Reintenta una vez si otro proceso lo cambió a la vez.
+  async function putPlain(remote, pth, text, message) {
+    for (let k = 0; k < 3; k++) {
+      const cur = await remote.get(pth);
+      if (cur.exists && cur.text === text) return { sha: cur.sha, unchanged: true };
+      try { return await remote.put(text, cur.exists ? cur.sha : null, message, pth); } catch (e) { if (e.code !== 'sha' || k === 2) throw e; }
+    }
+  }
+  // Publica el resumen semanal. force=false: no repite si latest.json ya es de esa semana (p. ej. lo envió el otro equipo).
+  async function publishSummary(remote, summary, force) {
+    const latestPath = 'summary/latest.json';
+    if (!force) { const cur = await remote.get(latestPath); if (cur.exists) { let j = null; try { j = JSON.parse(cur.text); } catch (e) { } if (j && j.week === summary.week) return { status: 'ya-enviado', week: summary.week }; } }
+    const text = JSON.stringify(summary, null, 2) + '\n'; const msg = 'resumen ' + summary.week;
+    await putPlain(remote, 'summary/' + summary.week + '.json', text, msg);
+    await putPlain(remote, latestPath, text, msg);
+    return { status: 'enviado', week: summary.week, bytes: text.length };
   }
 
   // ---------- Una sincronización completa ----------
@@ -236,5 +261,5 @@
     throw new SyncError('ocupado');
   }
 
-  return { SEP, EPOCH, FORMAT, FORMAT_V, DEVICE_SETTINGS, SyncError, MSG, explain, flatten, unflatten, toRecords, eachRecord, sameRecords, emptyState, isEmptyState, migrate, forSync, stamp, merge3, seal, open, createRemote, syncOnce, clone, stable, eqv };
+  return { SEP, EPOCH, FORMAT, FORMAT_V, DEVICE_SETTINGS, SyncError, MSG, explain, flatten, unflatten, toRecords, eachRecord, sameRecords, emptyState, isEmptyState, migrate, forSync, stamp, merge3, seal, open, createRemote, syncOnce, putPlain, publishSummary, clone, stable, eqv };
 });
