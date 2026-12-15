@@ -1,6 +1,6 @@
 // Service worker: la app funciona sin conexión y se actualiza sola.
 // Todo lo propio (HTML, JS, prices.json): red primero (sin caché HTTP) y caché si no hay conexión.
-const CACHE = 'patrimonio-v7';
+const CACHE = 'patrimonio-v8';
 const FILES = ['./', './index.html', './logic.js', './model.js', './sync.js', './analysis.js', './manifest.json', './icon-192.png', './icon-512.png', './icon.svg', './apple-touch-icon.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });

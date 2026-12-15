@@ -611,7 +611,7 @@ function rebalHTML(c) {
   let h = '<h2>Rebalanceo de la aportación</h2><div class="card">';
   if (!funds.length) return h + '<div class="sub">Define el % objetivo de tus fondos para repartir la aportación.</div><button class="btn sm ghost" style="margin-top:10px" data-a="targets">Definir objetivos</button></div>';
   const R = PL.rebalance(funds, amt);
-  h += '<div class="row"><div><label class="fl">Aportación del mes</label><input class="in num" id="rebalAmt" inputmode="decimal" value="' + fN(amt, 2).replace(/\./g, '') + '"></div><button class="btn sm" style="flex:0 0 auto;margin-top:20px" data-a="rebal">Calcular</button></div>' +
+  h += '<div class="row"><div><label class="fl">Aportación del mes</label><input class="in num" id="rebalAmt" inputmode="decimal" value="' + fN(amt, 2).replace(/\./g, '') + '"></div><button class="btn sm" style="flex:0 0 auto;width:auto;margin-top:20px" data-a="rebal">Calcular</button></div>' +
     '<table class="tbl" style="margin-top:10px"><tr><th>Fondo</th><th>Actual</th><th>Obj.</th><th>Compra</th><th>Tras</th></tr>' +
     R.rows.map(r => '<tr class="' + (r.buy > 0.005 ? 'buy' : '') + '"><td>' + esc(A(r.id).name) + '</td><td>' + fP(r.curPct, 1) + '</td><td>' + fP(r.targetPct, 0) + '</td><td>' + (r.buy > 0.005 ? fE(r.buy) : '—') + '</td><td>' + fP(r.postPct, 1) + '</td></tr>').join('') +
     '</table><div class="tiny" style="margin-top:8px">Como en tu hoja: la aportación va a los fondos con más déficit frente a su objetivo, en proporción a ese déficit. Total fondos tras aportar: ' + fE(R.total, 0) + '.</div><button class="btn sm ghost" style="margin-top:10px" data-a="targets">Editar objetivos</button></div>';
@@ -1339,7 +1339,7 @@ function openPaste() {
 }
 
 // ---------- Importar con código ----------
-const APP_VERSION = 'v1.6';
+const APP_VERSION = 'v1.6.1';
 const CODE_GIST = '23ba1f5b792eca7086bf700cd048b22a'; // gist secreto con la copia cifrada (sin datos en claro)
 const normCode = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 async function fetchCodeBox() {
