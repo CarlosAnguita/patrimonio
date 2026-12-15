@@ -172,7 +172,7 @@ function defaults() {
     settings: { include_home: true, monthly_spend: 0, monthly_income: 0, bonus_amount: 0, bonus_month: 2, rf: 0.02, stale_fund: 5, stale_stock: 2, autolock_min: 2, contrib_before: null, contrib_before_date: null, browser_fullscreen: true, dinerin_summary: true, drift_thr: 0.05, big_move_thr: 0.1,
       assumptions: { eq: { R: 0.065, s: 0.155 }, bond: { R: 0.03, s: 0.05 }, cash: { R: 0.02, s: 0.005 }, corr_eb: 0.2, inflation: 0.02, sims: 5000, seed: 20261214, years: 10, grow_contrib: true, scenarios: [0.02, 0.05, 0.07], goal_amount: 100000, goal_date: '' } },
     assets: [], snapshots: [], flows: [], recurring: [], rules: [], tombstones: {},
-    goals: { car: { asset_id: null, asset_ids: [], target: 0, deadline: '', expected_return: 0.05 }, pension: { asset_id: null, limit: 1500, prior: {} }, emergency: { min_months: 4 } }
+    goals: { car: { asset_id: null, asset_ids: [], target: 0, deadline: '', expected_return: 0.05 }, pension: { asset_id: null, limit: 1500, prior: {} }, emergency: { min_months: 4 }, plan2027: PA.planDefaults() }
   };
 }
 function fix(st) { // completa claves que falten (importaciones antiguas o parciales)
@@ -318,6 +318,7 @@ function closeAllSheets() { while (sheets.length) sheets.pop().remove(); documen
 function getK(o, k) { return k.split('.').reduce((x, p) => x == null ? undefined : x[p], o); }
 function setK(o, k, v) { const ps = k.split('.'); let x = o; ps.slice(0, -1).forEach(p => { if (x[p] == null || typeof x[p] !== 'object') x[p] = {}; x = x[p]; }); x[ps[ps.length - 1]] = v; }
 function field(f, obj) {
+  if (f.t === 'hdr') return '<div class="fl" style="margin-top:18px;font-weight:700;color:var(--tx)">' + esc(f.l) + '</div>' + (f.hint ? '<div class="tiny" style="margin:0 2px 4px">' + esc(f.hint) + '</div>' : '');
   const v = getK(obj, f.k); const id = 'f_' + f.k.replace(/\W/g, '_');
   let inp;
   if (f.t === 'sel') inp = '<select class="in" id="' + id + '" data-k="' + f.k + '">' + f.o.map(([val, l]) => '<option value="' + esc(val) + '"' + (String(v == null ? '' : v) === String(val) ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select>';
@@ -891,6 +892,7 @@ function vObjetivos() {
   const em = emergency(c);
   h += '<div class="card"><div class="between"><h3>🛟 Colchón de emergencia</h3><button class="pill" data-a="goal" data-v="emergency">editar</button></div>' + (em.accounts.length ? '<div class="between"><span class="mid ' + (em.below ? 'neg' : '') + '">' + (em.months != null ? fN(em.months, 1) + ' meses' : '—') + '</span><span class="sub">' + fE(em.v, 0) + '</span></div><div class="bar ' + (em.below ? 'warn' : '') + '"><i style="width:' + Math.min(100, (em.months || 0) / Math.max(6, em.min + 2) * 100) + '%"></i></div><div class="tiny">' + (em.spend > 0 ? 'Gasto mensual ' + fE(em.spend, 0) + ' · aviso por debajo de ' + em.min + ' meses' + (em.below ? ' · te faltan ' + fE(em.missing, 0) : '') : 'Pon tu gasto mensual (editar) para calcular los meses.') + '</div>' +
     '<div style="margin-top:8px">' + em.accounts.map(a => '<div class="between tiny" style="padding:2px 0"><span>' + esc(a.name) + (a.broker ? ' · ' + esc(a.broker) : '') + '</span><b>' + fE(a.value, 0) + '</b></div>').join('') + '</div>' : '<div class="sub">Elige qué cuentas forman tu colchón (todo el efectivo que pongas en ellas cuenta).</div><button class="btn sm ghost" style="margin-top:8px" data-a="goal" data-v="emergency">Elegir cuentas</button>') + '</div>';
+  h += planCard(c);
   // Pólvora seca
   h += '<h2>🧨 Pólvora seca</h2>';
   const rs = ruleStatus(); h += rs.length ? rs.map(s => { const r = s.rule; if (s.dd == null) return '<div class="card"><b>' + esc(r.action) + '</b><div class="sub">Sin datos de precio para el activo de referencia.</div><button class="pill" data-a="rule" data-id="' + r.id + '">editar</button></div>';
@@ -911,6 +913,64 @@ function editGoal(k) {
   if (k === 'pension') { const y = new Date().getFullYear(); const o = Object.assign({}, S.goals.pension, { prior_this: (S.goals.pension.prior || {})[y] || 0 });
     editSheet('Plan de pensiones', [{ k: 'asset_id', l: 'Activo', t: 'sel', o: opt }, { k: 'limit', l: 'Límite anual (€)', t: 'num', half: true }, { k: 'prior_this', l: 'Aportado en ' + y + ' fuera de la app', t: 'num', half: true }], o, d => { S.goals.pension.asset_id = d.asset_id; S.goals.pension.limit = d.limit; S.goals.pension.prior = Object.assign({}, S.goals.pension.prior, { [y]: d.prior_this || 0 }); }); }
   if (k === 'emergency') return editEmergency();
+  if (k === 'plan2027') return editPlan();
+}
+function planCard(c) {
+  const fX = x => fE(x, Number.isInteger(x) ? 0 : 2);
+  const g = S.goals.plan2027 || {}; const pill = '<button class="pill" data-a="goal" data-v="plan2027">editar</button>';
+  if (!PA.planConfigured(g)) return '<div class="card"><h3>🎯 Plan 2027</h3><div class="sub" style="margin-top:6px">Tu plan de ahorro y liquidez: cuánto te falta para tu líquido objetivo, cuándo llegas y qué deja un mes normal.</div><button class="btn sm ghost" style="margin-top:8px" data-a="goal" data-v="plan2027">Configurar</button></div>';
+  const cap = t => '<div class="tiny" style="font-weight:700;text-transform:uppercase;letter-spacing:.04em;margin:14px 0 6px;padding-top:12px;border-top:1px solid var(--line)">' + t + '</div>';
+  const liq = PA.planLiquid(S, c.rows), goal = g.liquid_goal > 0 ? g.liquid_goal : 0; let h = '<div class="card"><div class="between"><h3>🎯 Plan 2027</h3>' + pill + '</div>';
+  h += '<div class="tiny" style="font-weight:700;text-transform:uppercase;letter-spacing:.04em;margin-top:6px">Líquido hacia el objetivo</div>';
+  if (!liq.accounts.length) h += '<div class="sub" style="margin-top:6px">Elige las cuentas que cuentan como líquido de este plan.</div><button class="btn sm ghost" style="margin-top:8px" data-a="goal" data-v="plan2027">Elegir cuentas</button>';
+  else {
+    const pr = PA.planProject({ goal: g.liquid_goal, balance: liq.v, monthly: g.liquid_monthly, febExtra: g.feb_extra, today: todayISO() });
+    h += '<div class="between" style="margin-top:6px"><span class="mid">' + fE(liq.v, 0) + '</span>' + (goal ? '<span class="sub">de ' + fE(goal, 0) + '</span>' : '') + '</div>';
+    if (goal) h += '<div class="bar ' + (pr.status === 'alcanzado' ? '' : 'blue') + '"><i style="width:' + Math.min(100, Math.max(0, liq.v / goal * 100)) + '%"></i></div>';
+    let t = '';
+    if (pr.status === 'alcanzado') t = '<div class="alert ok" style="margin-top:8px"><span class="e">🎉</span><span>¡Líquido objetivo alcanzado!</span></div>';
+    else if (pr.status === 'llega') t = '<div style="margin-top:8px">Llegas en <b>' + esc(pr.label) + '</b> con unos ' + fE(pr.balance, 0) + '</div><div class="tiny" style="margin-top:2px">Ahora faltan ' + fE(goal - liq.v, 0) + '</div>';
+    else if (pr.status === 'sin-aportacion') t = '<div class="tiny" style="margin-top:8px">Faltan ' + fE(goal - liq.v, 0) + '. Pon tu aportación mensual al líquido (editar) para calcular cuándo llegas.</div>';
+    else if (pr.status === 'lejos') t = '<div class="tiny" style="margin-top:8px">Faltan ' + fE(goal - liq.v, 0) + '. Con esa aportación tardarías más de ' + pr.years + ' años en llegar.</div>';
+    else t = '<div class="tiny" style="margin-top:8px">Pon tu objetivo de líquido (editar) para ver la barra y el mes estimado.</div>';
+    h += t;
+    const cov = PA.planCoverage(g); if (cov != null) h += '<div class="tiny" style="margin-top:4px">' + fN(cov, 1) + ' meses de tu aportación a la cuenta común</div>';
+    h += '<div style="margin-top:8px">' + liq.accounts.map(a => '<div class="between tiny" style="padding:2px 0"><span>' + esc(a.name) + (a.broker && !a.name.toLowerCase().includes(a.broker.toLowerCase()) ? ' · ' + esc(a.broker) : '') + '</span><b>' + fE(a.value, 0) + '</b></div>').join('') + '</div>';
+  }
+  const pm = PA.planMonth(g, S.settings); h += cap('Lo que deja un mes normal');
+  if (!pm.ok) h += '<div class="tiny">Rellena nómina, aportación a la cuenta común y gasto propio (editar) para ver lo que te deja un mes normal.</div>';
+  else {
+    h += '<div class="between"><span class="sub">Mes normal</span><b class="mid ' + (pm.net < 0 ? 'neg' : '') + '" style="white-space:nowrap">' + fX(pm.net) + '</b></div><div class="tiny">Nómina ' + fX(pm.income) + ' − cuenta común ' + fX(pm.common) + ' − gasto propio ' + fX(pm.own) + '</div>';
+    if (pm.after != null) h += '<div class="between" style="margin-top:8px"><span class="sub">Tras las entregas</span><b class="mid ' + (pm.after < 0 ? 'neg' : '') + '" style="white-space:nowrap">' + fX(pm.after) + '</b></div><div class="tiny">' + (pm.afterFrom ? 'Desde ' + esc(pm.afterFrom) + ' · el' : 'El') + ' gasto propio baja ' + fX(pm.drop) + '</div>';
+  }
+  const rules = PA.planRules(g); if (rules.length) h += cap('Reglas') + '<ul style="margin:0;padding-left:18px;display:grid;gap:6px">' + rules.map(x => '<li class="sub" style="color:var(--tx)">' + esc(x) + '</li>').join('') + '</ul>';
+  return h + '</div>';
+}
+function editPlan() {
+  const g = S.goals.plan2027 || PA.planDefaults(); const st = S.settings; const ids = PA.planIds(S); const defIds = S.assets.filter(a => !a.archived && a.type === 'cuenta' && /trade\s*republic/i.test((a.broker || '') + ' ' + (a.name || ''))).map(a => a.id);
+  const cands = S.assets.filter(a => !a.archived && (a.type === 'cuenta' || ids.includes(a.id)));
+  const o = Object.assign({}, g, { income: g.income != null ? g.income : (st.monthly_income > 0 ? st.monthly_income : null), bonus: g.bonus != null ? g.bonus : (st.bonus_amount > 0 ? st.bonus_amount : null) });
+  const F = [{ t: 'hdr', l: 'Tus ingresos', hint: 'Vienen de Ajustes si ya los tenías; cámbialos aquí si hace falta. El bonus es solo informativo.' },
+    { k: 'income', l: 'Nómina (€/mes)', t: 'num', half: true }, { k: 'bonus', l: 'Bonus anual (€)', t: 'num', half: true },
+    { t: 'hdr', l: 'Un mes normal' },
+    { k: 'common', l: 'Cuenta común (€/mes)', t: 'num', half: true }, { k: 'own_spend', l: 'Gasto propio (€/mes)', t: 'num', half: true },
+    { t: 'hdr', l: 'Líquido', hint: 'Objetivo, aporte mensual y extra de febrero (por ejemplo, el bonus).' },
+    { k: 'liquid_goal', l: 'Objetivo (€)', t: 'num', half: true }, { k: 'liquid_monthly', l: 'Aporte mensual (€)', t: 'num', half: true }, { k: 'feb_extra', l: 'Extra de febrero (€)', t: 'num', half: true },
+    { t: 'hdr', l: 'Gasto propio y entregas', hint: 'Juegos y suscripciones propias, y las entregas de Warhammer con Salvat.' },
+    { k: 'cap_games', l: 'Tope juegos (€/mes)', t: 'num', half: true }, { k: 'installments', l: 'Entregas pendientes', t: 'num', dec: 0, half: true },
+    { k: 'first_month', l: 'Primera entrega', t: 'month', half: true }, { k: 'saving_after', l: 'Ahorro después (€/mes)', t: 'num', half: true },
+    { k: 'spend_drop', l: 'Baja el gasto propio al acabar las entregas (€/mes)', t: 'num' }];
+  const bottom = '<div class="fl" style="margin-top:18px;font-weight:700;color:var(--tx)">Cuentas que cuentan como líquido</div><div class="tiny" style="margin:0 2px 6px">Solo estas cuentas suman en la barra. Por defecto, Trade Republic. No cuentes la cuenta común ni ayudas familiares.</div><div class="card" id="plList">' + (cands.length ? cands.map(a => '<button type="button" class="sw" data-pl="' + a.id + '"><div><div style="font-weight:700">' + esc(a.name) + '</div><div class="tiny">' + esc(a.broker || PM.TYPES[a.type]) + ' · ' + fE((PM.valueOf(a, ctx()).value) || 0, 0) + '</div></div><span class="ck ' + (ids.includes(a.id) ? 'on' : '') + '">' + CK + '</span></button>').join('') + '</div>' : '<div class="sub">No hay cuentas. Añade una en Cartera.</div></div>') +
+    '<div class="note">Las cifras se guardan cifradas con tu PIN, igual que el resto, y no se publican en el resumen semanal.</div>';
+  let elRef = null;
+  editSheet('Plan 2027', F, o, d => {
+    for (const f of F) if (f.t === 'num' && d[f.k] != null && d[f.k] < 0) { alert('«' + f.l + '» no puede ser negativo.'); return false; }
+    if (d.installments != null) d.installments = Math.round(d.installments);
+    const sel = elRef ? Array.from(elRef.querySelectorAll('[data-pl]')).filter(b => b.querySelector('.ck').classList.contains('on')).map(b => b.dataset.pl) : ids;
+    const chosen = S.assets.filter(a => sel.includes(a.id)).map(a => a.id); const same = chosen.length === defIds.length && chosen.every(id => defIds.includes(id));
+    const keep = Array.isArray(g.asset_ids) || !same; // si coincide con lo predeterminado y no se había elegido, sigue siendo «predeterminado»
+    S.goals.plan2027 = Object.assign({}, PA.planDefaults(), g, { income: d.income, bonus: d.bonus, common: d.common, own_spend: d.own_spend, liquid_goal: d.liquid_goal, liquid_monthly: d.liquid_monthly, feb_extra: d.feb_extra, cap_games: d.cap_games, saving_after: d.saving_after, spend_drop: d.spend_drop, installments: d.installments, first_month: d.first_month || '', asset_ids: keep ? chosen : null });
+  }, { bottom, after: el => { elRef = el; el.querySelectorAll('[data-pl]').forEach(b => b.onclick = () => b.querySelector('.ck').classList.toggle('on')); } });
 }
 function editEmergency() {
   const g = S.goals.emergency; const ids = g.asset_ids || []; const cands = S.assets.filter(a => !a.archived && (a.type === 'cuenta' || ids.includes(a.id)));
@@ -1279,7 +1339,7 @@ function openPaste() {
 }
 
 // ---------- Importar con código ----------
-const APP_VERSION = 'v1.5';
+const APP_VERSION = 'v1.6';
 const CODE_GIST = '23ba1f5b792eca7086bf700cd048b22a'; // gist secreto con la copia cifrada (sin datos en claro)
 const normCode = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 async function fetchCodeBox() {
@@ -1491,10 +1551,10 @@ async function restoreBak() {
 }
 
 // ---------- Conflictos ----------
-const FIELD_ES = { name: 'Nombre', units: 'Participaciones', balance: 'Saldo', avg_price: 'Precio medio', price: 'Precio', own: 'Tu parte', rate: 'Tipo de interés', payment: 'Cuota', purchase_price: 'Precio de compra', broker: 'Broker', type: 'Tipo', bucket: 'Bucket', region: 'Región', ter: 'Comisión (TER)', archived: 'Archivado', note: 'Nota', date: 'Fecha', amount: 'Importe', kind: 'Clase', monthly_spend: 'Gasto mensual', monthly_income: 'Ingreso mensual', bonus_amount: 'Bonus', bonus_month: 'Mes del bonus', target: 'Objetivo', deadline: 'Fecha límite', expected_return: 'Rentabilidad esperada', limit: 'Límite', min_months: 'Meses mínimos', include_home: 'Incluir vivienda', active: 'Activa', drop: 'Caída', action: 'Acción', confirmed: 'Confirmada', contrib_before: 'Aportado antes de la app', rf: 'Tipo sin riesgo', total: 'Total' };
+const FIELD_ES = { name: 'Nombre', units: 'Participaciones', balance: 'Saldo', avg_price: 'Precio medio', price: 'Precio', own: 'Tu parte', rate: 'Tipo de interés', payment: 'Cuota', purchase_price: 'Precio de compra', broker: 'Broker', type: 'Tipo', bucket: 'Bucket', region: 'Región', ter: 'Comisión (TER)', archived: 'Archivado', note: 'Nota', date: 'Fecha', amount: 'Importe', kind: 'Clase', monthly_spend: 'Gasto mensual', monthly_income: 'Ingreso mensual', bonus_amount: 'Bonus', bonus_month: 'Mes del bonus', target: 'Objetivo', deadline: 'Fecha límite', expected_return: 'Rentabilidad esperada', limit: 'Límite', min_months: 'Meses mínimos', income: 'Nómina', bonus: 'Bonus', common: 'Aportación a la cuenta común', own_spend: 'Gasto propio', liquid_goal: 'Objetivo de líquido', liquid_monthly: 'Aportación mensual al líquido', feb_extra: 'Extra de febrero', cap_games: 'Tope de juegos y suscripciones', saving_after: 'Ahorro mensual tras las entregas', spend_drop: 'Bajada del gasto propio al acabar las entregas', installments: 'Entregas pendientes', first_month: 'Mes de la primera entrega', asset_ids: 'Cuentas del plan', include_home: 'Incluir vivienda', active: 'Activa', drop: 'Caída', action: 'Acción', confirmed: 'Confirmada', contrib_before: 'Aportado antes de la app', rf: 'Tipo sin riesgo', total: 'Total' };
 function recLabel(key) {
   const sts = [SYNC.conflict.local, SYNC.conflict.remoteState], [kind, id] = key.split(':'); const find = (arr, i) => { for (const s of sts) { const x = (s[arr] || []).find(y => y.id === i); if (x) return x; } return null; };
-  if (key === 'settings') return 'Ajustes generales'; if (kind === 'goal') return { car: 'Hucha del coche', pension: 'Plan de pensiones', emergency: 'Colchón de emergencia' }[id] || 'Objetivo';
+  if (key === 'settings') return 'Ajustes generales'; if (kind === 'goal') return { car: 'Hucha del coche', pension: 'Plan de pensiones', emergency: 'Colchón de emergencia', plan2027: 'Plan 2027' }[id] || 'Objetivo';
   if (kind === 'asset') { const a = find('assets', id); return a ? a.name : 'Activo'; } if (kind === 'lot') { const a = find('assets', id); return 'Operación de ' + (a ? a.name : 'un activo'); }
   if (kind === 'snapshot') { const s = find('snapshots', id); return 'Cierre del ' + (s ? PL.fmtDate(s.date) : 'mes'); } if (kind === 'flow') { const f = find('flows', id); return 'Movimiento' + (f && f.date ? ' del ' + PL.fmtDate(f.date) : ''); }
   if (kind === 'recurring') { const r = find('recurring', id); return 'Aportación fija: ' + (r ? r.name : ''); } if (kind === 'rule') { const r = find('rules', id); return 'Regla: ' + (r ? r.action : ''); } return key;
@@ -1503,7 +1563,7 @@ function assetNameAny(id) { for (const s of [SYNC.conflict.local, SYNC.conflict.
 function fieldLabel(f) { const p = f.split('/'); if (p[0] === 'values' && p[1]) return 'Valor de ' + assetNameAny(p[1]); if (p.length === 1) return FIELD_ES[f] || f.replace(/_/g, ' '); return p.map(x => FIELD_ES[x] || x.replace(/_/g, ' ')).join(' › '); }
 function cfVal(c, side) {
   const v = c[side]; if (c.kind === 'deleted') return v === 'eliminado' ? 'Eliminado' : 'Se conserva (con cambios)';
-  if (v === undefined) return '(sin valor)'; if (v === null) return '—'; if (typeof v === 'number') return (/^(balance|payment|purchase_price|amount|avg_price|price|monthly_spend|monthly_income|bonus_amount|target|limit|contrib_before|values\/)/.test(c.field || '') ? fE(v, Number.isInteger(v) ? 0 : 2) : v.toLocaleString('es-ES', { maximumFractionDigits: 6 })); if (typeof v === 'boolean') return v ? 'Sí' : 'No';
+  if (v === undefined) return '(sin valor)'; if (v === null) return '—'; if (typeof v === 'number') return (/^(balance|payment|purchase_price|amount|avg_price|price|monthly_spend|monthly_income|bonus_amount|target|limit|income|bonus|common|own_spend|liquid_goal|liquid_monthly|feb_extra|cap_games|saving_after|spend_drop|contrib_before|values\/)/.test(c.field || '') ? fE(v, Number.isInteger(v) ? 0 : 2) : v.toLocaleString('es-ES', { maximumFractionDigits: 6 })); if (typeof v === 'boolean') return v ? 'Sí' : 'No';
   if (typeof v === 'string') return v === '' ? '(vacío)' : (/^\d{4}-\d{2}-\d{2}$/.test(v) ? PL.fmtDate(v) : v); return JSON.stringify(v);
 }
 function openConflicts() {

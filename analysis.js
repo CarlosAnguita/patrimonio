@@ -40,6 +40,65 @@
     return { ids: sel.map(r => r.a.id), accounts: sel.map(r => ({ id: r.a.id, name: r.a.name, broker: r.a.broker || '', value: r.value })), names: sel.map(r => r.a.name), v, spend, months, min, below: months != null && months < min, missing: months != null && months < min ? Math.max(0, min * spend - v) : 0 };
   }
 
+  // ---------- 1b · Plan 2027 (líquido hacia un objetivo + mes normal + reglas) ----------
+  // Todas las cifras viven en el estado cifrado (goals.plan2027); aquí no hay ningún importe.
+  const PLAN_NUM = ['income', 'bonus', 'common', 'own_spend', 'liquid_goal', 'liquid_monthly', 'feb_extra', 'cap_games', 'saving_after', 'spend_drop', 'installments'];
+  const PLAN_RX = /trade\s*republic/i, MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  function planDefaults() { const o = {}; for (const k of PLAN_NUM) o[k] = null; o.first_month = ''; o.asset_ids = null; return o; }
+  const pnum = v => (typeof v === 'number' && isFinite(v) && v >= 0 ? v : null);
+  const monthLabel = (y, m) => MES[m - 1] + ' de ' + y;
+  const ymAdd = (y, m, n) => { const t = y * 12 + (m - 1) + n; return [Math.floor(t / 12), (t % 12) + 1]; };
+  const parseYM = s => { const m = /^(\d{4})-(\d{2})/.exec(String(s || '')); return m && +m[2] >= 1 && +m[2] <= 12 ? [+m[1], +m[2]] : null; };
+  // Cuentas del plan: las elegidas; si aún no se ha elegido (asset_ids null), las de Trade Republic (sin BBVA).
+  function planIds(state) {
+    const g = (state.goals && state.goals.plan2027) || {}; const assets = state.assets || [];
+    if (Array.isArray(g.asset_ids)) return g.asset_ids.filter(id => assets.some(a => a.id === id && !a.archived));
+    return assets.filter(a => !a.archived && a.type === 'cuenta' && PLAN_RX.test((a.broker || '') + ' ' + (a.name || ''))).map(a => a.id);
+  }
+  function planLiquid(state, rows) {
+    const ids = planIds(state); const sel = rows.filter(r => ids.includes(r.a.id) && !r.a.archived);
+    return { ids: sel.map(r => r.a.id), accounts: sel.map(r => ({ id: r.a.id, name: r.a.name, broker: r.a.broker || '', value: r.value })), v: sum(sel.map(r => r.value)) };
+  }
+  // ¿Hay algo configurado aparte de nómina y bonus (que pueden venir de Ajustes)?
+  function planConfigured(g) { g = g || {}; return PLAN_NUM.some(k => k !== 'income' && k !== 'bonus' && pnum(g[k]) != null) || !!parseYM(g.first_month) || Array.isArray(g.asset_ids); }
+  // Proyección: las aportaciones empiezan el mes SIGUIENTE a today; en febrero se suma el extra. Se para al llegar al objetivo.
+  function planProject(o) {
+    const goal = pnum(o.goal), bal = isFinite(o.balance) ? o.balance : null, mon = pnum(o.monthly) || 0, extra = pnum(o.febExtra) || 0, cap = o.maxMonths || 240;
+    if (goal == null || goal <= 0) return { status: 'sin-objetivo' };
+    if (bal == null) return { status: 'sin-saldo' };
+    if (bal >= goal) return { status: 'alcanzado', balance: bal };
+    if (mon <= 0 && extra <= 0) return { status: 'sin-aportacion', missing: goal - bal };
+    const t = parseYM(o.today); if (!t) return { status: 'sin-objetivo' };
+    let b = bal, y = t[0], m = t[1];
+    for (let i = 1; i <= cap; i++) {
+      [y, m] = ymAdd(y, m, 1); b += mon + (m === 2 ? extra : 0);
+      if (b >= goal - 1e-9) return { status: 'llega', year: y, month: m, months: i, balance: r2(b), label: monthLabel(y, m) };
+    }
+    return { status: 'lejos', missing: goal - bal, years: Math.round(cap / 12) };
+  }
+  const planCoverage = g => { const goal = pnum(g.liquid_goal), com = pnum(g.common); return goal > 0 && com > 0 ? goal / com : null; };
+  // Mes normal: nómina − cuenta común − gasto propio (nómina cae a Ajustes si el plan no tiene la suya).
+  function planMonth(g, settings) {
+    g = g || {}; const inc = pnum(g.income) != null ? pnum(g.income) : (settings && settings.monthly_income > 0 ? settings.monthly_income : null);
+    const com = pnum(g.common), own = pnum(g.own_spend), drop = pnum(g.spend_drop);
+    if (inc == null || com == null || own == null) return { ok: false, income: inc, common: com, own };
+    const net = inc - com - own; const out = { ok: true, income: inc, common: com, own, net, after: null, afterFrom: null };
+    if (drop > 0) { out.after = net + drop; out.drop = drop; const f = parseYM(g.first_month), n = pnum(g.installments); if (f && n > 0) { const e = ymAdd(f[0], f[1], Math.round(n)); out.afterFrom = monthLabel(e[0], e[1]); } }
+    return out;
+  }
+  // Tres reglas cortas con los valores editables; si falta algo, se suaviza o se oculta.
+  function planRules(g) {
+    g = g || {}; const rules = []; const E = x => fmtE(x, Number.isInteger(x) ? 0 : 2);
+    const cap = pnum(g.cap_games); if (cap != null) rules.push('Tope de ' + E(cap) + '/mes en juegos y suscripciones propias.');
+    const n = pnum(g.installments), f = parseYM(g.first_month), sv = pnum(g.saving_after);
+    if (n > 0) { const k = Math.round(n); let t = k === 1 ? 'Queda 1 entrega de Warhammer con Salvat' : 'Quedan ' + k + ' entregas de Warhammer con Salvat';
+      if (f) { const e = ymAdd(f[0], f[1], k - 1); t += k === 1 ? ' (' + monthLabel(f[0], f[1]) + ')' : ', de ' + (e[0] === f[0] ? MES[f[1] - 1] : monthLabel(f[0], f[1])) + ' a ' + monthLabel(e[0], e[1]); }
+      t += sv != null ? '; después, ' + E(sv) + '/mes van al ahorro.' : '.'; rules.push(t); }
+    const mon = pnum(g.liquid_monthly), ex = pnum(g.feb_extra), goal = pnum(g.liquid_goal);
+    if (mon > 0) rules.push(E(mon) + '/mes al líquido' + (ex > 0 ? ' más ' + E(ex) + ' extra en febrero' : '') + (goal > 0 ? ', hasta llegar a ' + E(goal) : '') + '; a partir de ahí esos ' + E(mon) + ' pueden ir a la hucha del coche o a fondos.');
+    return rules;
+  }
+
   // ---------- 2 · Cierre por fondo ----------
   // funds [{id, value, target}], planAmt = aportación del mes (p. ej. 300), overrides {id: importe real}
   function fundPlan(funds, planAmt, overrides) {
@@ -251,5 +310,5 @@
     }
     flushP(); closeL(); return out.join('');
   }
-  return { isoWeek, EM_RX, defaultEmergencyIds, migrateEmergency, emergency, fundPlan, growthSplit, PERIODS, assetReturns, fundDrift, recurringStatus, bigMoves, buildAlerts, narrative, collect, buildSummary, contributionsSince, SUMMARY_LATEST, summaryPath, COMMENT_LATEST, commentPath, parseComment, mergeComments, mdToHtml, escH };
+  return { planDefaults, planIds, planLiquid, planConfigured, planProject, planCoverage, planMonth, planRules, PLAN_NUM, isoWeek, EM_RX, defaultEmergencyIds, migrateEmergency, emergency, fundPlan, growthSplit, PERIODS, assetReturns, fundDrift, recurringStatus, bigMoves, buildAlerts, narrative, collect, buildSummary, contributionsSince, SUMMARY_LATEST, summaryPath, COMMENT_LATEST, commentPath, parseComment, mergeComments, mdToHtml, escH };
 });
