@@ -1,41 +1,41 @@
 {
  "schema": 1,
- "updated": "2026-12-16T08:25:33Z",
+ "updated": "2026-12-16T23:53:02Z",
  "prices": {
   "p1": {
-   "price": 244.639095,
+   "price": 248.50518,
    "currency": "EUR",
-   "date": "2026-12-15",
+   "date": "2026-12-16",
    "source": "FT",
    "orig": {
-    "price": 262.57,
+    "price": 266.0,
     "currency": "USD"
    }
   },
   "p2": {
-   "price": 48.849555,
+   "price": 48.084818,
    "currency": "EUR",
-   "date": "2026-12-15",
+   "date": "2026-12-16",
    "source": "FT",
    "orig": {
-    "price": 52.43,
+    "price": 51.47,
     "currency": "USD"
    }
   },
   "p3": {
-   "price": 794.7,
+   "price": 793.8,
    "currency": "EUR",
    "date": "2026-12-16",
    "source": "FT"
   },
   "p4": {
-   "price": 0.905,
+   "price": 0.902,
    "currency": "EUR",
    "date": "2026-12-16",
    "source": "FT"
   },
   "p5": {
-   "price": 66.37,
+   "price": 65.69,
    "currency": "EUR",
    "date": "2026-12-16",
    "source": "FT"
@@ -47,9 +47,9 @@
    "source": "Quefondos"
   },
   "p7": {
-   "price": 12.75,
+   "price": 12.51,
    "currency": "EUR",
-   "date": "2026-12-14",
+   "date": "2026-12-15",
    "source": "FT"
   },
   "p8": {
@@ -1222,13 +1222,17 @@
    [
     "2026-12-14",
     12.0
+   ],
+   [
+    "2026-12-15",
+    11.85
    ]
   ]
  },
  "errors": {},
  "fx": {
-  "USDEUR": 0.93171,
-  "date": "2026-12-15",
+  "USDEUR": 0.93423,
+  "date": "2026-12-16",
   "source": "Frankfurter (BCE)"
  }
 }
