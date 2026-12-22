@@ -1,91 +1,91 @@
 {
  "schema": 1,
- "updated": "2026-12-22T00:15:36Z",
+ "updated": "2026-12-22T22:51:36Z",
  "prices": {
   "p1": {
-   "price": 271.000735,
+   "price": 271.205664,
    "currency": "EUR",
-   "date": "2026-12-21",
+   "date": "2026-12-22",
    "source": "FT",
    "orig": {
-    "price": 290.16,
+    "price": 289.92,
     "currency": "USD"
    }
   },
   "p2": {
-   "price": 48.155493,
+   "price": 49.354342,
    "currency": "EUR",
-   "date": "2026-12-21",
+   "date": "2026-12-22",
    "source": "FT",
    "orig": {
-    "price": 51.56,
+    "price": 52.76,
     "currency": "USD"
    }
   },
   "p3": {
-   "price": 839.6,
+   "price": 853.1,
    "currency": "EUR",
-   "date": "2026-12-21",
+   "date": "2026-12-22",
    "source": "FT"
   },
   "p4": {
-   "price": 0.954,
+   "price": 0.967,
    "currency": "EUR",
-   "date": "2026-12-21",
+   "date": "2026-12-22",
    "source": "FT"
   },
   "p5": {
-   "price": 65.72,
+   "price": 65.16,
+   "currency": "EUR",
+   "date": "2026-12-22",
+   "source": "FT"
+  },
+  "p6": {
+   "price": 12.471,
+   "currency": "EUR",
+   "date": "2026-12-18",
+   "source": "Quefondos"
+  },
+  "p7": {
+   "price": 13.1,
    "currency": "EUR",
    "date": "2026-12-21",
    "source": "FT"
   },
-  "p6": {
-   "price": 11.979,
-   "currency": "EUR",
-   "date": "2026-12-16",
-   "source": "Quefondos"
-  },
-  "p7": {
-   "price": 12.9,
+  "p8": {
+   "price": 21.524,
    "currency": "EUR",
    "date": "2026-12-18",
-   "source": "FT"
-  },
-  "p8": {
-   "price": 21.042,
-   "currency": "EUR",
-   "date": "2026-12-16",
    "source": "Quefondos"
   },
   "p9": {
-   "price": 1.593553,
-   "currency": "EUR",
-   "date": "2026-12-15",
-   "source": "Quefondos"
-  },
-  "p10": {
-   "price": 88.2983,
+   "price": 1.681383,
    "currency": "EUR",
    "date": "2026-12-17",
    "source": "Quefondos"
   },
-  "p11": {
-   "price": 1.252408,
+  "p10": {
+   "price": 88.348,
    "currency": "EUR",
-   "date": "2026-12-16",
+   "date": "2026-12-18",
+   "source": "Quefondos"
+  },
+  "p11": {
+   "price": 1.270914,
+   "currency": "EUR",
+   "date": "2026-12-18",
    "source": "Quefondos"
   },
   "p12": {
-   "price": 14.070723,
+   "price": 14.115812,
    "currency": "EUR",
-   "date": "2026-12-16",
+   "date": "2026-12-18",
    "source": "Quefondos"
   },
   "p13": {
-   "price": 19.22871,
+   "price": 19.78524,
    "currency": "EUR",
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "source": "Quefondos"
   }
  },
@@ -1229,7 +1229,7 @@
    ],
    [
     "2026-12-16",
-    11.979
+    11.98
    ],
    [
     "2026-12-17",
@@ -1237,14 +1237,18 @@
    ],
    [
     "2026-12-18",
-    12.47
+    12.471
+   ],
+   [
+    "2026-12-21",
+    12.53
    ]
   ]
  },
  "errors": {},
  "fx": {
-  "USDEUR": 0.93397,
-  "date": "2026-12-21",
+  "USDEUR": 0.93545,
+  "date": "2026-12-22",
   "source": "Frankfurter (BCE)"
  }
 }
