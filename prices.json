@@ -1,61 +1,61 @@
 {
  "schema": 1,
- "updated": "2026-12-18T21:44:16Z",
+ "updated": "2026-12-22T00:15:36Z",
  "prices": {
   "p1": {
-   "price": 263.910633,
+   "price": 271.000735,
    "currency": "EUR",
-   "date": "2026-12-18",
+   "date": "2026-12-21",
    "source": "FT",
    "orig": {
-    "price": 282.49,
+    "price": 290.16,
     "currency": "USD"
    }
   },
   "p2": {
-   "price": 48.206268,
+   "price": 48.155493,
    "currency": "EUR",
-   "date": "2026-12-18",
+   "date": "2026-12-21",
    "source": "FT",
    "orig": {
-    "price": 51.6,
+    "price": 51.56,
     "currency": "USD"
    }
   },
   "p3": {
-   "price": 817.1,
+   "price": 839.6,
    "currency": "EUR",
-   "date": "2026-12-18",
+   "date": "2026-12-21",
    "source": "FT"
   },
   "p4": {
-   "price": 0.94,
+   "price": 0.954,
    "currency": "EUR",
-   "date": "2026-12-18",
+   "date": "2026-12-21",
    "source": "FT"
   },
   "p5": {
-   "price": 66.22,
+   "price": 65.72,
+   "currency": "EUR",
+   "date": "2026-12-21",
+   "source": "FT"
+  },
+  "p6": {
+   "price": 11.979,
+   "currency": "EUR",
+   "date": "2026-12-16",
+   "source": "Quefondos"
+  },
+  "p7": {
+   "price": 12.9,
    "currency": "EUR",
    "date": "2026-12-18",
    "source": "FT"
   },
-  "p6": {
-   "price": 11.847,
-   "currency": "EUR",
-   "date": "2026-12-15",
-   "source": "Quefondos"
-  },
-  "p7": {
-   "price": 12.81,
-   "currency": "EUR",
-   "date": "2026-12-17",
-   "source": "FT"
-  },
   "p8": {
-   "price": 21.228,
+   "price": 21.042,
    "currency": "EUR",
-   "date": "2026-12-15",
+   "date": "2026-12-16",
    "source": "Quefondos"
   },
   "p9": {
@@ -65,9 +65,9 @@
    "source": "Quefondos"
   },
   "p10": {
-   "price": 88.8009,
+   "price": 88.2983,
    "currency": "EUR",
-   "date": "2026-12-16",
+   "date": "2026-12-17",
    "source": "Quefondos"
   },
   "p11": {
@@ -1225,22 +1225,26 @@
    ],
    [
     "2026-12-15",
-    11.847
+    11.85
    ],
    [
     "2026-12-16",
-    11.98
+    11.979
    ],
    [
     "2026-12-17",
     12.29
+   ],
+   [
+    "2026-12-18",
+    12.47
    ]
   ]
  },
  "errors": {},
  "fx": {
-  "USDEUR": 0.93423,
-  "date": "2026-12-18",
+  "USDEUR": 0.93397,
+  "date": "2026-12-21",
   "source": "Frankfurter (BCE)"
  }
 }
