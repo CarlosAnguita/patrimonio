@@ -1,37 +1,37 @@
 {
  "schema": 1,
- "updated": "2026-12-25T22:38:09Z",
+ "updated": "2026-12-29T01:38:27Z",
  "prices": {
   "p1": {
-   "price": 273.876708,
+   "price": 271.760954,
    "currency": "EUR",
-   "date": "2026-12-24",
+   "date": "2026-12-28",
    "source": "FT",
    "orig": {
-    "price": 292.91,
+    "price": 290.16,
     "currency": "USD"
    }
   },
   "p2": {
-   "price": 49.434507,
+   "price": 49.79849,
    "currency": "EUR",
-   "date": "2026-12-24",
+   "date": "2026-12-28",
    "source": "FT",
    "orig": {
-    "price": 52.87,
+    "price": 53.17,
     "currency": "USD"
    }
   },
   "p3": {
-   "price": 846.4,
+   "price": 849.4,
    "currency": "EUR",
-   "date": "2026-12-24",
+   "date": "2026-12-28",
    "source": "FT"
   },
   "p4": {
    "price": 1.03,
    "currency": "EUR",
-   "date": "2026-12-24",
+   "date": "2026-12-28",
    "source": "FT"
   },
   "p5": {
@@ -1255,8 +1255,8 @@
  },
  "errors": {},
  "fx": {
-  "USDEUR": 0.93502,
-  "date": "2026-12-24",
+  "USDEUR": 0.93659,
+  "date": "2026-12-28",
   "source": "Frankfurter (BCE)"
  }
 }
