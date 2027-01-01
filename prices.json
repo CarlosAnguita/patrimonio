@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "updated": "2026-12-31T23:18:47Z",
+ "updated": "2027-01-01T23:25:02Z",
  "prices": {
   "p1": {
    "price": 265.705312,
@@ -65,9 +65,9 @@
    "source": "Quefondos"
   },
   "p10": {
-   "price": 88.0635,
+   "price": 88.0428,
    "currency": "EUR",
-   "date": "2026-12-29",
+   "date": "2026-12-30",
    "source": "Quefondos"
   },
   "p11": {
@@ -83,9 +83,9 @@
    "source": "Quefondos"
   },
   "p13": {
-   "price": 20.26243,
+   "price": 20.45755,
    "currency": "EUR",
-   "date": "2026-12-24",
+   "date": "2026-12-29",
    "source": "Quefondos"
   }
  },
